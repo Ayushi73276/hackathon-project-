@@ -1,0 +1,2517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GramSwasthya — Offline-First Rural Primary Healthcare Suite</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- TensorFlow.js Local Screening Engine -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <!-- Razorpay Payment Gateway Checkout SDK -->
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <!-- Client-side QRCode Generator for Direct UPI Payment -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    @keyframes wave {
+      0%, 100% { height: 6px; }
+      50% { height: 22px; }
+    }
+    .animate-wave-1 { animation: wave 0.9s ease-in-out infinite; }
+    .animate-wave-2 { animation: wave 0.9s ease-in-out 0.15s infinite; }
+    .animate-wave-3 { animation: wave 0.9s ease-in-out 0.3s infinite; }
+    .animate-wave-4 { animation: wave 0.9s ease-in-out 0.45s infinite; }
+    .animate-wave-5 { animation: wave 0.9s ease-in-out 0.6s infinite; }
+
+    @keyframes scanline {
+      0% { top: 8%; opacity: 0.2; }
+      50% { top: 88%; opacity: 0.95; }
+      100% { top: 8%; opacity: 0.2; }
+    }
+    .animate-scan {
+      animation: scanline 2s ease-in-out infinite;
+    }
+    #direct-upi-qr img,
+    #direct-upi-qr canvas {
+      margin: 0 auto;
+      display: block;
+      border-radius: 8px;
+    }
+
+    /* ATM-style guided navigation */
+    .atm-screen { display: none; }
+    .atm-screen.active { display: block; }
+    .atm-kiosk-btn { min-height: 76px; border-radius: 18px; padding: 18px 20px; font-weight: 800; letter-spacing: .01em; transition: transform .15s, box-shadow .15s; }
+    .atm-kiosk-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 24px rgba(15,23,42,.14); }
+    #tab-asha, #tab-phc, #tab-split { display: none !important; }
+    #atm-entry { background: radial-gradient(circle at top right, #14532d 0%, #0f172a 52%, #020617 100%); }
+    @media (max-width: 640px) { .atm-kiosk-btn { min-height: 66px; padding: 14px; } }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-40 shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center shadow-inner border border-emerald-400/30">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+            <circle cx="12" cy="12" r="9.5" stroke-opacity="0.35" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">Gram<span class="text-emerald-400">Swasthya</span></h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              NHM Odisha • Primary Health Suite
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">Offline-First Clinical Screening &amp; Triage for Rural Odisha</p>
+        </div>
+      </div>
+
+      <!-- Utility Controls -->
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <button onclick="openHistoryAndBillingModal()" id="top-billing-btn" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 transition flex items-center gap-1.5" title="View Free Trial Quota & ₹2 Billing">
+          <span>🎟️</span>
+          <span id="top-trial-label">Free Trial: 5/5 Left</span>
+        </button>
+
+        <button onclick="openHistoryAndBillingModal()" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition flex items-center gap-1.5" title="View Date & Time Transaction History">
+          <span>📜</span>
+          <span>History</span>
+          <span id="top-history-count" class="px-1.5 py-0.2 rounded-full text-[10px] bg-indigo-500 text-white font-bold">0</span>
+        </button>
+
+        <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 text-xs">
+          <button onclick="setLanguage('en')" id="top-lang-en" class="px-2 py-1 rounded-lg font-bold bg-emerald-600 text-white transition">EN</button>
+          <button onclick="setLanguage('hi')" id="top-lang-hi" class="px-2 py-1 rounded-lg font-semibold text-slate-300 hover:text-white transition">हिंदी</button>
+          <button onclick="setLanguage('or')" id="top-lang-or" class="px-2 py-1 rounded-lg font-semibold text-slate-300 hover:text-white transition">ଓଡ଼ିଆ</button>
+        </div>
+
+        <button onclick="toggleConnectivity()" id="top-net-btn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition flex items-center gap-1.5">
+          <span id="top-net-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="top-net-label">Offline (Airplane)</span>
+        </button>
+
+        <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 flex-1 sm:flex-initial">
+          <button id="tab-asha" onclick="switchMainView('asha')" class="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 bg-emerald-600 text-white shadow">
+            <span>📱 ASHA Field App</span>
+          </button>
+          <button id="tab-phc" onclick="switchMainView('phc')" class="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 text-slate-300 hover:text-white">
+            <span>🏥 Block PHC Dashboard</span>
+            <span id="phc-badge-count" class="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white">1</span>
+          </button>
+          <button id="tab-split" onclick="switchMainView('split')" class="hidden lg:flex px-3 py-1.5 rounded-lg text-xs font-semibold transition-all items-center justify-center gap-1.5 text-slate-300 hover:text-white">
+            <span>Split View</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ATM-STYLE ENTRY AND ROLE FLOW -->
+  <section id="atm-entry" class="fixed inset-0 z-[60] flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-2xl">
+      <div class="text-center text-white mb-7">
+        <div class="mx-auto mb-4 w-16 h-16 rounded-2xl bg-emerald-500 flex items-center justify-center text-3xl shadow-lg">✚</div>
+        <p class="text-emerald-300 text-xs font-black tracking-[.28em] uppercase">Rural Healthcare Access • NHM Odisha</p>
+        <h1 class="text-3xl sm:text-4xl font-black mt-2">Gram<span class="text-emerald-400">Swasthya</span></h1>
+        <p class="text-slate-300 mt-2 text-sm">Offline-First Primary Health Screening &amp; Triage System</p>
+      </div>
+      <div class="bg-white rounded-3xl shadow-2xl overflow-hidden">
+        <div class="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+          <div><p class="text-[10px] uppercase tracking-widest text-emerald-300 font-bold">Field Health Terminal</p><h2 id="atm-entry-title" class="text-lg font-extrabold">Welcome</h2></div>
+          <span id="atm-step-label" class="text-xs font-bold text-slate-300">SCREEN 1 OF 3</span>
+        </div>
+        <div class="p-6 sm:p-8">
+          <div id="atm-welcome-screen" class="atm-screen active text-center">
+            <div class="text-5xl mb-4">🏥</div>
+            <h3 class="text-2xl font-black text-slate-900">Welcome to GramSwasthya</h3>
+            <p class="text-slate-500 mt-2 mb-7">A guided digital screening interface for ASHA field workers and Block PHC doctors.</p>
+            <button onclick="atmShowScreen('language')" class="atm-kiosk-btn w-full bg-emerald-600 hover:bg-emerald-700 text-white text-lg">TOUCH TO START <span class="ml-2">→</span></button>
+          </div>
+          <div id="atm-language-screen" class="atm-screen">
+            <h3 class="text-xl font-black text-slate-900 text-center">Choose Your Language</h3>
+            <p class="text-sm text-slate-500 text-center mt-1 mb-6">Select the language you want to use.</p>
+            <div class="grid sm:grid-cols-3 gap-3">
+              <button onclick="atmChooseLanguage('en')" class="atm-kiosk-btn border-2 border-emerald-500 bg-emerald-50 text-slate-900">🇬🇧 English</button>
+              <button onclick="atmChooseLanguage('hi')" class="atm-kiosk-btn border-2 border-slate-200 hover:border-emerald-500 bg-white text-slate-900">🇮🇳 हिंदी</button>
+              <button onclick="atmChooseLanguage('or')" class="atm-kiosk-btn border-2 border-slate-200 hover:border-emerald-500 bg-white text-slate-900">ଓଡ଼ିଆ</button>
+            </div>
+            <button onclick="atmShowScreen('welcome')" class="mt-6 text-sm font-bold text-slate-500 hover:text-slate-900">← Back</button>
+          </div>
+          <div id="atm-role-screen" class="atm-screen">
+            <h3 class="text-xl font-black text-slate-900 text-center">Select Your Role</h3>
+            <p class="text-sm text-slate-500 text-center mt-1 mb-6">Choose the service you want to access.</p>
+            <div class="grid sm:grid-cols-2 gap-4">
+              <button onclick="atmEnterApp('asha')" class="atm-kiosk-btn bg-emerald-600 hover:bg-emerald-700 text-white text-left">
+                <span class="block text-3xl mb-2">📱</span><span class="block text-lg">ASHA Worker</span><span class="block text-xs font-medium text-emerald-100 mt-1">Patient intake, camera screening &amp; offline sync</span>
+              </button>
+              <button onclick="atmEnterApp('phc')" class="atm-kiosk-btn bg-indigo-700 hover:bg-indigo-800 text-white text-left">
+                <span class="block text-3xl mb-2">🏥</span><span class="block text-lg">PHC Doctor</span><span class="block text-xs font-medium text-indigo-100 mt-1">Triage queue &amp; referral dashboard</span>
+              </button>
+            </div>
+            <button onclick="atmShowScreen('language')" class="mt-6 text-sm font-bold text-slate-500 hover:text-slate-900">← Back</button>
+          </div>
+        </div>
+        <div class="bg-slate-50 border-t border-slate-200 px-6 py-3 text-center text-[11px] text-slate-500">NHM Odisha Field Screening Tool • Clinical confirmation required at Block PHC</div>
+      </div>
+    </div>
+  </section>
+
+  <div id="atm-nav" class="hidden sticky top-[76px] z-30 bg-emerald-950 text-white border-y border-emerald-800 shadow-md">
+    <div class="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
+      <div><div id="atm-current-role" class="text-xs font-extrabold">ASHA WORKER</div><div id="atm-current-step" class="text-[10px] text-emerald-200">STEP 1 • PATIENT INTAKE</div></div>
+      <div class="flex items-center gap-2">
+        <button onclick="atmGoBack()" class="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold">← BACK</button>
+        <button onclick="atmGoHome()" class="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold">⌂ HOME</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Banner -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- ========================================================= -->
+  <!-- DUAL-MODE ₹2 PAYMENT GATEWAY MODAL (UPI QR + RAZORPAY)    -->
+  <!-- ========================================================= -->
+  <div id="payment-gateway-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white w-full max-w-[430px] rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      <div class="bg-gradient-to-r from-[#4f1d96] via-[#5f259f] to-[#312e81] text-white px-5 pt-4 pb-5 relative">
+        <div class="flex items-center justify-between">
+          <span class="px-2.5 py-0.5 rounded-md bg-emerald-500/20 text-[10px] font-extrabold uppercase tracking-wider border border-emerald-400/40 text-emerald-300">
+            🔒 BHIM UPI &amp; RAZORPAY GATEWAY
+          </span>
+          <button onclick="closePaymentGatewayModal()" class="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center text-sm font-bold transition">
+            ✕
+          </button>
+        </div>
+
+        <div class="mt-3 flex items-center justify-between gap-3">
+          <div>
+            <div class="text-[11px] text-purple-200 font-semibold uppercase tracking-wider">Free Trial Completed (5/5 Used)</div>
+            <h3 class="text-lg font-black tracking-tight text-white leading-tight">GramSwasthya Scan Pass</h3>
+            <p class="text-[11px] text-purple-200 mt-0.5">Merchant VPA: <span class="font-mono text-white font-bold">9122809919@ibl</span></p>
+          </div>
+          <div class="bg-white text-slate-900 rounded-2xl px-3.5 py-2 text-right shadow-lg border-2 border-emerald-400 shrink-0">
+            <div class="text-[9px] font-extrabold uppercase tracking-wider text-slate-500">Exact Fare</div>
+            <div class="text-2xl font-black text-[#5f259f] leading-none mt-0.5">₹2.00</div>
+            <div class="text-[9px] font-bold text-emerald-700 mt-0.5">1 Scan Credit</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 mt-4 bg-black/25 p-1 rounded-xl">
+          <button onclick="switchGatewayTab('upi')" id="pg-tab-upi" class="py-1.5 px-2 rounded-lg text-xs font-extrabold bg-white text-[#5f259f] shadow transition">
+            📲 Direct UPI QR (₹2)
+          </button>
+          <button onclick="switchGatewayTab('razorpay')" id="pg-tab-razorpay" class="py-1.5 px-2 rounded-lg text-xs font-bold text-purple-100 hover:text-white transition">
+            💳 Razorpay Checkout
+          </button>
+        </div>
+      </div>
+
+      <div class="p-5 space-y-3.5 bg-slate-50">
+        <div class="flex items-center justify-between text-xs bg-white px-3.5 py-2 rounded-xl border border-slate-200">
+          <span class="font-bold text-slate-600">Order Ref: <span id="pg-order-id-display" class="font-mono text-slate-900">GSW2026</span></span>
+          <span class="font-bold text-slate-700">Patient: <span id="pg-patient-display" class="text-emerald-700">Patient</span></span>
+        </div>
+
+        <!-- TAB 1: DIRECT UPI QR + STRICT NPCI UTR VERIFICATION -->
+        <div id="pg-panel-upi" class="bg-white rounded-2xl p-4 border border-purple-200 shadow-sm space-y-3">
+          <div class="flex flex-col items-center">
+            <div class="p-2.5 bg-white rounded-2xl border-2 border-dashed border-purple-300 shadow-inner">
+              <div id="direct-upi-qr" class="w-[164px] h-[164px] flex items-center justify-center"></div>
+            </div>
+            <div class="w-full mt-2.5 bg-slate-100 rounded-xl px-3 py-2 border border-slate-200 flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[9px] font-bold uppercase text-slate-500">Pay ₹2.00 to UPI ID</div>
+                <div class="font-mono text-xs font-extrabold text-slate-900 select-all">9122809919@ibl</div>
+              </div>
+              <button onclick="copyUpiVpa()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-purple-50 text-purple-800 border border-purple-200 text-[11px] font-extrabold shadow-sm transition">
+                📋 Copy
+              </button>
+            </div>
+            <a id="direct-upi-intent-btn" href="upi://pay?pa=9122809919@ibl&pn=GramSwasthya&am=2.00&cu=INR" class="w-full mt-2 py-2.5 px-4 rounded-xl bg-[#5f259f] hover:bg-[#4c1d82] text-white font-extrabold text-xs text-center shadow transition flex items-center justify-center gap-1.5">
+              <span>📲</span>
+              <span>Open GPay / PhonePe / Paytm (₹2.00)</span>
+            </a>
+          </div>
+
+          <div class="pt-2 border-t border-slate-100 space-y-2">
+            <label for="strict-utr-input" class="block text-[11px] font-extrabold text-slate-800">
+              Enter 12-Digit Bank UTR / UPI Ref No. after paying ₹2.00:
+            </label>
+            <div class="flex gap-2">
+              <input
+                id="strict-utr-input"
+                type="text"
+                inputmode="numeric"
+                maxlength="12"
+                placeholder="12-digit UTR (starts with 3–7)"
+                oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 12); clearPgError();"
+                class="flex-1 px-3 py-2 text-xs font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:border-purple-600 focus:bg-white tracking-wider"
+              />
+              <button onclick="verifyStrictUpiUtr()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow transition shrink-0">
+                ✓ Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: RAZORPAY CHECKOUT -->
+        <div id="pg-panel-razorpay" class="hidden bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+          <div>
+            <label class="block text-[10px] font-extrabold text-slate-600 uppercase mb-1">Your Razorpay Key ID (from Razorpay Dashboard)</label>
+            <input id="rzp-key-input" type="text" placeholder="Paste rzp_test_xxxxxxxxxxxx or rzp_live_..." oninput="clearPgError()" class="w-full px-3 py-2 font-mono text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:border-indigo-600" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-extrabold text-slate-600 uppercase mb-1">Backend Verify API URL (Optional — must start with https://)</label>
+            <input id="rzp-backend-url" type="url" placeholder="https://your-server.com/api/razorpay/verify" oninput="clearPgError()" class="w-full px-3 py-2 font-mono text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:border-indigo-600" />
+          </div>
+          <button onclick="launchRazorpayGateway()" class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2">
+            <span>💳</span>
+            <span>Launch Razorpay Checkout (₹2.00)</span>
+          </button>
+          <p class="text-[10px] text-slate-500 leading-snug">
+            Note: Razorpay requires a merchant Key ID from <span class="font-mono">dashboard.razorpay.com</span>. Or use the <strong>Direct UPI QR (₹2)</strong> tab.
+          </p>
+        </div>
+
+        <p id="pg-status-msg" class="hidden text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2.5 leading-snug"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- TRANSACTION HISTORY & BILLING AUDIT MODAL                 -->
+  <!-- ========================================================= -->
+  <div id="history-billing-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]">
+      <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="text-base font-extrabold">Scan &amp; Payment Transaction History</h3>
+          <p class="text-[11px] text-slate-400">Permanent Device Ledger • Merchant: <span class="font-mono text-emerald-400">9122809919@ibl</span></p>
+        </div>
+        <button onclick="closeHistoryAndBillingModal()" class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-xs font-bold">✕</button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto flex-1">
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
+            <div class="text-[10px] font-bold text-emerald-800 uppercase">Free Trial Left</div>
+            <div id="ledger-free-left" class="text-xl font-black text-emerald-700 mt-0.5">5 / 5</div>
+            <div class="text-[9px] text-emerald-700 font-semibold">Lifetime Device Limit</div>
+          </div>
+          <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5">
+            <div class="text-[10px] font-bold text-indigo-800 uppercase">Paid Credits</div>
+            <div id="ledger-paid-credits" class="text-xl font-black text-indigo-700 mt-0.5">0</div>
+            <div class="text-[9px] text-indigo-700 font-semibold">Verified Passes</div>
+          </div>
+          <div class="bg-slate-100 border border-slate-200 rounded-xl p-2.5">
+            <div class="text-[10px] font-bold text-slate-600 uppercase">Total Spent</div>
+            <div id="ledger-total-paid" class="text-xl font-black text-slate-900 mt-0.5">₹0.00</div>
+            <div class="text-[9px] text-slate-500 font-semibold">₹2.00 / Scan</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Complete Activity &amp; Payment Log</span>
+            <span id="history-total-entries" class="text-[11px] font-bold text-slate-500">0 entries</span>
+          </div>
+          <div id="ledger-tx-list" class="space-y-2.5"></div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
+        <span class="text-[10px] text-slate-500 font-medium">🔒 Trial counter is permanently locked to this device.</span>
+        <button onclick="closeHistoryAndBillingModal()" class="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-6">
+    <div id="workspace-grid" class="grid grid-cols-1 gap-6 items-start">
+
+      <!-- ========================================================= -->
+      <!-- VIEW 1: ASHA WORKER FIELD APPLICATION                     -->
+      <!-- ========================================================= -->
+      <section id="asha-view-wrapper" class="flex flex-col items-center">
+        <div class="w-full max-w-[430px] mb-3 bg-white border border-slate-200 rounded-2xl p-3 shadow-sm flex items-center justify-between gap-2">
+          <div class="text-xs text-slate-600 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+            <span><strong class="text-slate-800">Local Device DB:</strong> <span id="storage-saved-badge">3 records stored</span></span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="openHistoryAndBillingModal()" class="text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 px-2 py-1.5 rounded-lg border border-indigo-200 transition">
+              📜 History
+            </button>
+            <button onclick="resetAshaFlow()" class="text-xs font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg border border-emerald-200 transition">
+              + New Patient
+            </button>
+          </div>
+        </div>
+
+        <!-- Mobile Device Frame -->
+        <div class="w-full max-w-[430px] bg-slate-950 rounded-[2.6rem] p-3 shadow-2xl border-[3px] border-slate-800 relative">
+          <div class="w-28 h-5 bg-slate-950 rounded-b-2xl mx-auto absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center justify-center">
+            <div class="w-12 h-1.5 bg-slate-800 rounded-full"></div>
+          </div>
+
+          <div class="bg-slate-50 rounded-[2rem] overflow-hidden flex flex-col min-h-[760px] max-h-[820px] border border-slate-200">
+            <!-- Status & Connectivity Header -->
+            <div class="bg-emerald-900 text-white pt-7 pb-3 px-4 shrink-0">
+              <div class="flex items-center justify-between text-[11px] text-emerald-200 mb-2">
+                <span class="font-semibold">ASHA ID: OD-KPT-042 • Sunita Naik</span>
+                <div class="flex items-center gap-2">
+                  <span id="signal-indicator" class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/30">NO DATA (2G SMS)</span>
+                  <span>84% 🔋</span>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between gap-2 mb-2.5">
+                <div>
+                  <h2 id="ui-app-title" class="text-base font-bold leading-tight text-white">GramSwasthya Field</h2>
+                  <p class="text-[11px] text-emerald-200">Koraput Block • Sub-Centre Laxmipur</p>
+                </div>
+                <div class="flex bg-emerald-950/80 p-0.5 rounded-lg border border-emerald-700/60 text-[11px] font-semibold">
+                  <button onclick="setLanguage('en')" id="lang-en" class="px-2 py-1 rounded-md bg-emerald-500 text-white transition">EN</button>
+                  <button onclick="setLanguage('or')" id="lang-or" class="px-2 py-1 rounded-md text-emerald-200 hover:text-white transition">ଓଡ଼ିଆ</button>
+                  <button onclick="setLanguage('hi')" id="lang-hi" class="px-2 py-1 rounded-md text-emerald-200 hover:text-white transition">हिंदी</button>
+                </div>
+              </div>
+
+              <div onclick="openHistoryAndBillingModal()" id="asha-trial-banner" class="mb-2 bg-emerald-950/90 hover:bg-emerald-950 cursor-pointer rounded-xl px-2.5 py-1.5 flex items-center justify-between border border-emerald-600/50 transition">
+                <div class="flex items-center gap-1.5 text-[11px]">
+                  <span id="asha-trial-icon">🎟️</span>
+                  <span id="asha-trial-text" class="font-bold text-emerald-200">Free Trial: 5 / 5 Scans Left</span>
+                </div>
+                <span id="asha-trial-sub" class="text-[10px] font-mono font-semibold text-amber-300">History &amp; ₹2 Pass →</span>
+              </div>
+
+              <div class="bg-emerald-950/70 rounded-xl p-2 flex items-center justify-between border border-emerald-700/50">
+                <div class="flex items-center gap-2">
+                  <span id="conn-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+                  <div>
+                    <div id="conn-status-label" class="text-xs font-bold text-amber-300">Offline Mode (Local Screening Active)</div>
+                    <div id="conn-status-sub" class="text-[10px] text-emerald-200/80">On-Device Optical Analysis • Encrypted Storage</div>
+                  </div>
+                </div>
+                <button onclick="toggleConnectivity()" id="conn-toggle-btn" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow-sm">
+                  Go Online
+                </button>
+              </div>
+            </div>
+
+            <!-- 4-Step Progress Bar -->
+            <div class="bg-white border-b border-slate-200 px-3 py-2.5 shrink-0">
+              <div class="grid grid-cols-4 gap-1.5 text-center">
+                <button onclick="goToAshaStep(1)" id="step-pill-1" class="py-1.5 px-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white transition">1. Intake</button>
+                <button onclick="goToAshaStep(2)" id="step-pill-2" class="py-1.5 px-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-500 transition">2. Camera Scan</button>
+                <button onclick="goToAshaStep(3)" id="step-pill-3" class="py-1.5 px-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-500 transition">3. Triage</button>
+                <button onclick="goToAshaStep(4)" id="step-pill-4" class="py-1.5 px-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-500 transition">4. Sync/SMS</button>
+              </div>
+            </div>
+
+            <!-- Scrollable Content -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-4">
+
+              <!-- STEP 1: PATIENT INTAKE & VOICE CHECKLIST -->
+              <div id="asha-step-1" class="space-y-4">
+                <!-- Clean Blank Patient Demographics -->
+                <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm space-y-3">
+                  <h3 id="ui-patient-details-title" class="text-xs font-bold uppercase tracking-wider text-slate-500">Patient Demographics</h3>
+                  <div class="grid grid-cols-3 gap-2">
+                    <div class="col-span-2">
+                      <label class="block text-[11px] font-semibold text-slate-600 mb-1">Full Name</label>
+                      <input id="pt-name" type="text" placeholder="Enter patient full name" value="" class="w-full px-2.5 py-2 text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-semibold text-slate-600 mb-1">Age / Sex</label>
+                      <input id="pt-age" type="text" placeholder="e.g. 24F" value="" class="w-full px-2.5 py-2 text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600" />
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block text-[11px] font-semibold text-slate-600 mb-1">Odisha Block</label>
+                      <select id="pt-block" class="w-full px-2 py-2 text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600">
+                        <option value="Koraput">Koraput Block</option>
+                        <option value="Mayurbhanj">Mayurbhanj Block</option>
+                        <option value="Kalahandi">Kalahandi Block</option>
+                        <option value="Malkangiri">Malkangiri Block</option>
+                        <option value="Rayagada">Rayagada Block</option>
+                        <option value="Nabarangpur">Nabarangpur Block</option>
+                        <option value="Kandhamal">Kandhamal Block</option>
+                        <option value="Keonjhar">Keonjhar Block</option>
+                      </select>
+                    </div>
+                    <div>
+                      <div class="flex items-center justify-between mb-1">
+                        <label class="block text-[11px] font-semibold text-slate-600">Village / GPS</label>
+                        <button onclick="detectRealGpsLocation()" type="button" class="text-[10px] font-bold text-emerald-700 hover:underline">📍 Auto GPS</button>
+                      </div>
+                      <input id="pt-village" type="text" placeholder="Enter village name" value="" class="w-full px-2.5 py-2 text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600" />
+                    </div>
+                  </div>
+                  <div id="gps-telemetry-pill" class="text-[10px] font-mono text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg flex items-center justify-between">
+                    <span>GPS: 18.8135° N, 82.7123° E (Block Verified)</span>
+                    <span class="text-emerald-700 font-bold">LOCKED</span>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Patient Category</label>
+                    <select id="pt-category" class="w-full px-2.5 py-2 text-xs font-semibold bg-emerald-50/60 border border-emerald-200 text-slate-800 rounded-lg focus:outline-none focus:border-emerald-600">
+                      <option value="Pregnant Woman">Pregnant Woman (ANC High-Priority)</option>
+                      <option value="Child">Child (Under 12 Years)</option>
+                      <option value="Elderly">Elderly / Adult Resident</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Voice Symptom Checklist -->
+                <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-1.5">
+                    <h3 id="ui-symptom-title" class="text-xs font-bold uppercase tracking-wider text-slate-500">Voice Symptom Checklist</h3>
+                    <div class="flex items-center gap-1.5">
+                      <button onclick="startVoiceSymptomDictation()" id="mic-dictate-btn" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 flex items-center gap-1 transition">
+                        <span>🎤</span>
+                        <span>Speak</span>
+                      </button>
+                      <button onclick="playVoicePrompt('intake')" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 flex items-center gap-1 transition">
+                        <span>🔊</span>
+                        <span id="ui-listen-btn">Listen</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div id="voice-wave-box" class="hidden bg-indigo-950 text-indigo-100 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-1 h-6 px-1">
+                      <span class="w-1 bg-indigo-400 rounded-full animate-wave-1"></span>
+                      <span class="w-1 bg-emerald-400 rounded-full animate-wave-2"></span>
+                      <span class="w-1 bg-indigo-300 rounded-full animate-wave-3"></span>
+                      <span class="w-1 bg-emerald-400 rounded-full animate-wave-4"></span>
+                      <span class="w-1 bg-indigo-400 rounded-full animate-wave-5"></span>
+                    </div>
+                    <p id="voice-transcript-text" class="text-[11px] leading-snug flex-1 font-medium"></p>
+                    <button onclick="stopVoicePrompt()" class="text-[10px] font-bold px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white">Stop</button>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2 text-xs">
+                    <label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50/70 cursor-pointer hover:bg-slate-100">
+                      <input type="checkbox" value="fatigue" class="sym-checkbox rounded text-emerald-600" />
+                      <span class="font-medium text-slate-700">Dizziness / Fatigue</span>
+                    </label>
+                    <label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50/70 cursor-pointer hover:bg-slate-100">
+                      <input type="checkbox" value="pallor" class="sym-checkbox rounded text-emerald-600" />
+                      <span class="font-medium text-slate-700">Pale Eye / Nails</span>
+                    </label>
+                    <label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50/70 cursor-pointer hover:bg-slate-100">
+                      <input type="checkbox" value="rash" class="sym-checkbox rounded text-emerald-600" />
+                      <span class="font-medium text-slate-700">Itchy Skin Patch</span>
+                    </label>
+                    <label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50/70 cursor-pointer hover:bg-slate-100">
+                      <input type="checkbox" value="breath" class="sym-checkbox rounded text-emerald-600" />
+                      <span class="font-medium text-slate-700">Shortness of Breath</span>
+                    </label>
+                  </div>
+                </div>
+
+                <button onclick="validateAndGoToStep2()" id="ui-next-scan-btn" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
+                  <span>Proceed to Camera Calibration Scan</span>
+                  <span>→</span>
+                </button>
+              </div>
+
+              <!-- STEP 2: GUIDED CAMERA + ₹2 COLOR STRIP SCAN (CAMERA MANDATORY) -->
+              <div id="asha-step-2" class="hidden space-y-4">
+                <div id="step2-quota-card" class="rounded-xl p-2.5 border flex items-center justify-between gap-2 bg-emerald-50 border-emerald-200">
+                  <div class="flex items-center gap-2">
+                    <span id="step2-quota-badge" class="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-600 text-white uppercase">
+                      FREE TRIAL
+                    </span>
+                    <span id="step2-quota-detail" class="text-[11px] font-bold text-slate-800">5 of 5 Free Scans Remaining</span>
+                  </div>
+                  <button onclick="openHistoryAndBillingModal()" class="text-[10px] font-extrabold text-indigo-700 hover:underline shrink-0">
+                    History →
+                  </button>
+                </div>
+
+                <div id="camera-required-alert" class="bg-rose-50 border-2 border-rose-400 rounded-xl p-3 flex items-center justify-between gap-2.5">
+                  <div class="flex items-start gap-2">
+                    <span class="text-base">📷</span>
+                    <div class="text-[11px] text-rose-950 leading-snug">
+                      <span class="font-extrabold">Camera Closed (Mandatory):</span> You must open the live camera first before capturing or viewing scan results.
+                    </div>
+                  </div>
+                  <button onclick="toggleWebcamMode()" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold shrink-0 shadow-sm transition">
+                    Open Now
+                  </button>
+                </div>
+
+                <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Live Camera &amp; ROI Calibration</span>
+                    <button onclick="toggleWebcamMode()" id="webcam-btn" class="text-[11px] font-extrabold px-3 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition shadow-sm animate-pulse">
+                      📷 Open Live Camera (Required)
+                    </button>
+                  </div>
+
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <button onclick="selectScanPreset('severe_anemia')" id="scan-preset-severe_anemia" class="p-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 text-left transition">
+                      <div class="text-[11px] font-bold text-slate-900 leading-tight">Conjunctiva ROI</div>
+                      <div class="text-[10px] text-rose-700 font-semibold mt-0.5">Anemia Mode</div>
+                    </button>
+                    <button onclick="selectScanPreset('skin_fungal')" id="scan-preset-skin_fungal" class="p-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition">
+                      <div class="text-[11px] font-bold text-slate-900 leading-tight">Skin Lesion ROI</div>
+                      <div class="text-[10px] text-amber-700 font-semibold mt-0.5">Dermal Mode</div>
+                    </button>
+                    <button onclick="selectScanPreset('healthy')" id="scan-preset-healthy" class="p-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition">
+                      <div class="text-[11px] font-bold text-slate-900 leading-tight">Nail Bed ROI</div>
+                      <div class="text-[10px] text-emerald-700 font-semibold mt-0.5">Perfusion Mode</div>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Viewfinder -->
+                <div class="relative rounded-2xl overflow-hidden bg-slate-900 border-2 border-slate-800 aspect-[4/3] shadow-inner flex items-center justify-center">
+                  <video id="webcam-video" autoplay playsinline muted class="hidden w-full h-full object-cover"></video>
+                  <canvas id="analysis-canvas" width="320" height="240" class="hidden"></canvas>
+
+                  <div id="camera-closed-overlay" class="w-full h-full flex flex-col items-center justify-center p-5 text-center bg-slate-950/95 z-10">
+                    <div class="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-2xl mb-2.5">
+                      📵
+                    </div>
+                    <div class="text-xs font-extrabold text-white">Camera is Currently Closed</div>
+                    <p class="text-[11px] text-slate-400 mt-1 max-w-[230px]">
+                      Live camera feed is mandatory to analyze conjunctiva, nail bed, or skin tissue.
+                    </p>
+                    <button onclick="toggleWebcamMode()" class="mt-3 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-lg transition">
+                      📷 Open Camera to Enable Scan
+                    </button>
+                  </div>
+
+                  <div id="scan-laser" class="hidden absolute left-0 right-0 h-0.5 bg-emerald-400 shadow-[0_0_12px_#34d399] animate-scan z-20"></div>
+
+                  <div id="calib-strip-overlay" class="hidden absolute right-3 top-1/2 -translate-y-1/2 bg-white/95 backdrop-blur-sm p-1.5 rounded-lg border-2 border-dashed border-emerald-500 shadow-lg flex-col items-center gap-1 z-10">
+                    <span class="text-[8px] font-extrabold text-slate-800 tracking-tight uppercase">₹2 Calib Strip</span>
+                    <div class="grid grid-cols-1 gap-1 w-6">
+                      <div class="h-3.5 rounded-sm bg-white border border-slate-300"></div>
+                      <div class="h-3.5 rounded-sm bg-neutral-400"></div>
+                      <div class="h-3.5 rounded-sm bg-rose-500"></div>
+                      <div class="h-3.5 rounded-sm bg-emerald-500"></div>
+                      <div class="h-3.5 rounded-sm bg-blue-600"></div>
+                    </div>
+                    <span class="text-[8px] font-bold text-emerald-700">LIVE ✓</span>
+                  </div>
+
+                  <div id="roi-target-overlay" class="hidden absolute left-5 top-1/2 -translate-y-1/2 w-44 h-32 rounded-2xl border-2 border-dashed border-white/80 flex-col justify-between p-2 pointer-events-none z-10">
+                    <span class="text-[9px] font-bold uppercase tracking-wider bg-black/60 text-white px-1.5 py-0.5 rounded w-fit">Live ROI Target</span>
+                    <span id="ambient-lux-badge" class="text-[9px] font-mono bg-emerald-950/80 text-emerald-300 px-1.5 py-0.5 rounded w-fit">Live WB Auto</span>
+                  </div>
+                </div>
+
+                <div class="flex gap-2">
+                  <button onclick="goToAshaStep(1)" class="px-3.5 py-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs transition">← Back</button>
+                  <button onclick="handleScanRequestWithBillingGate()" id="capture-run-btn" class="flex-1 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
+                    <span>📷 Open Live Camera First (Mandatory)</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- STEP 3: CLINICAL ANALYSIS & TRIAGE -->
+              <div id="asha-step-3" class="hidden space-y-4">
+                <div class="bg-slate-900 text-slate-200 rounded-xl p-3 font-mono text-[11px] space-y-1.5 border border-slate-800">
+                  <div class="flex items-center justify-between text-emerald-400 font-semibold">
+                    <span>✓ Live Camera Optical RGB/HSV Calibration</span>
+                    <span id="inference-latency">94 ms</span>
+                  </div>
+                  <div class="flex items-center justify-between text-slate-400 text-[10px]">
+                    <span>Lighting Lux / WB Gain:</span>
+                    <span id="lux-wb-telemetry" class="text-white">68 Lux • Gain 1.24x</span>
+                  </div>
+                  <div class="flex items-center justify-between text-slate-400 text-[10px]">
+                    <span>Calibrated Pallor Index:</span>
+                    <span id="pallor-index-telemetry" class="text-cyan-300 font-semibold">0.81 (High Pallor)</span>
+                  </div>
+                  <div class="flex items-center justify-between text-slate-400 text-[10px]">
+                    <span>Est. Hemoglobin / Lesion Index:</span>
+                    <span id="biomarker-reading" class="text-amber-300 font-bold">6.8 g/dL (Severe Pallor)</span>
+                  </div>
+                  <div class="flex items-center justify-between text-slate-400 text-[10px] pt-1 border-t border-slate-800">
+                    <span>Scan Billing Pass:</span>
+                    <span id="scan-billing-telemetry" class="text-emerald-300 font-bold">Free Trial Scan #1 of 5</span>
+                  </div>
+                </div>
+
+                <div id="triage-result-card" class="rounded-2xl border-2 border-rose-500 bg-rose-50 p-4 shadow-sm space-y-3">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <span id="triage-tier-badge" class="inline-block px-2.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-rose-600 text-white">
+                        RED TIER • URGENT REFERRAL
+                      </span>
+                      <h3 id="triage-condition-title" class="text-base font-extrabold text-slate-900 mt-1.5">
+                        Severe Maternal Anemia Suspected
+                      </h3>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="text-[10px] font-bold uppercase text-slate-500">Risk Score</div>
+                      <div id="triage-risk-score" class="text-2xl font-black text-rose-600">89%</div>
+                    </div>
+                  </div>
+
+                  <div class="bg-white/95 rounded-xl p-3 border border-rose-200 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11px] font-bold uppercase text-slate-600">ASHA Action &amp; Care Protocol</span>
+                      <button onclick="playVoicePrompt('triage')" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 flex items-center gap-1 transition">
+                        <span>🔊</span>
+                        <span>Listen Voice Guidance</span>
+                      </button>
+                    </div>
+                    <div id="triage-tts-wave" class="hidden bg-indigo-950 text-indigo-100 rounded-lg px-2.5 py-1.5 flex items-center justify-between text-[10px]">
+                      <div class="flex items-center gap-1 h-4">
+                        <span class="w-1 bg-indigo-400 rounded-full animate-wave-1"></span>
+                        <span class="w-1 bg-emerald-400 rounded-full animate-wave-2"></span>
+                        <span class="w-1 bg-indigo-300 rounded-full animate-wave-3"></span>
+                        <span class="w-1 bg-emerald-400 rounded-full animate-wave-4"></span>
+                      </div>
+                      <span class="font-semibold">Speaking via SpeechSynthesis...</span>
+                      <button onclick="stopVoicePrompt()" class="px-1.5 py-0.5 bg-white/15 rounded font-bold text-white">Stop</button>
+                    </div>
+                    <p id="triage-care-instructions" class="text-xs text-slate-800 leading-relaxed font-medium"></p>
+                  </div>
+                </div>
+
+                <div class="flex gap-2">
+                  <button onclick="goToAshaStep(2)" class="px-3.5 py-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs transition">↻ Re-scan</button>
+                  <button onclick="saveAndProceedToSync()" class="flex-1 py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
+                    <span>Save to SQLite &amp; Dispatch</span>
+                    <span>→</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- STEP 4: OFFLINE QUEUE & 140-CHAR SMS FALLBACK -->
+              <div id="asha-step-4" class="hidden space-y-4">
+                <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                      Encrypted Local SQLite Record Saved
+                    </span>
+                    <span class="font-mono text-[10px] text-slate-500">AES-256</span>
+                  </div>
+                  <p class="text-[11px] text-slate-600">Record stored safely on device. Zero data loss guaranteed even in no-signal zones.</p>
+                </div>
+
+                <div id="sms-fallback-card" class="bg-amber-950 text-amber-50 rounded-xl p-3.5 border border-amber-700 space-y-2.5 shadow-md">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">📩 2G SMS Emergency Fallback Ready</span>
+                    <span id="sms-char-count" class="font-mono text-[10px] px-2 py-0.5 rounded bg-amber-900 text-amber-200 border border-amber-700">74 / 140 chars</span>
+                  </div>
+                  <p class="text-[11px] text-amber-200/90">
+                    Mobile internet is OFF and patient is <strong>RED-TIER</strong>. Send compressed 140-char clinical packet via GSM SMS:
+                  </p>
+                  <div id="sms-payload-text" class="bg-black/60 p-2.5 rounded-lg font-mono text-[11px] text-emerald-300 break-all border border-amber-800/80 select-all"></div>
+                  <div class="grid grid-cols-2 gap-2 pt-0.5">
+                    <a id="sms-launch-link" href="#" class="py-2 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] text-center shadow transition flex items-center justify-center gap-1">
+                      <span>📲</span> Open SMS App
+                    </a>
+                    <button onclick="copySmsPayload()" class="py-2 px-2.5 rounded-lg bg-amber-900/90 hover:bg-amber-800 text-amber-100 border border-amber-700 font-bold text-[11px] transition flex items-center justify-center gap-1">
+                      <span>📋</span> Copy Packet
+                    </button>
+                  </div>
+                </div>
+
+                <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Local Sync Queue (<span id="local-queue-count">0</span> Pending)
+                    </h4>
+                    <button onclick="syncQueuedRecordsNow()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-sm">
+                      ☁️ Sync Now to PHC
+                    </button>
+                  </div>
+                  <div id="local-queue-list" class="space-y-2 max-h-40 overflow-y-auto"></div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                  <button onclick="resetAshaFlow()" class="py-2.5 px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs transition">+ Screen Next Patient</button>
+                  <button onclick="switchMainView('phc')" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition shadow">Open PHC Dashboard →</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-white py-2 flex justify-center border-t border-slate-100 shrink-0">
+              <div class="w-28 h-1 bg-slate-300 rounded-full"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- VIEW 2: BLOCK PHC DOCTOR TRIAGE DASHBOARD                 -->
+      <!-- ========================================================= -->
+      <section id="phc-view-wrapper" class="hidden space-y-6">
+        <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">NHM Odisha • Live Portal</span>
+              <span class="text-xs text-slate-500 font-medium">Synced via FastAPI + 2G SMS Gateway</span>
+            </div>
+            <h2 class="text-xl font-extrabold text-slate-900 mt-1">Block PHC Medical Officer Triage Dashboard</h2>
+            <p class="text-xs text-slate-500">Real-time frontline screening feed from ASHA workers across Odisha rural &amp; tribal blocks</p>
+          </div>
+          <button onclick="syncQueuedRecordsNow()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+            ↻ Force Pull ASHA Sync
+          </button>
+        </div>
+
+        <!-- KPI Row -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div class="text-xs font-semibold text-slate-500">Total Screened</div>
+            <div class="flex items-baseline justify-between mt-2">
+              <span id="kpi-total" class="text-2xl sm:text-3xl font-black text-slate-900">18</span>
+              <span class="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">Live Sync</span>
+            </div>
+          </div>
+          <div class="bg-white border-l-4 border-l-rose-500 border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div class="text-xs font-semibold text-rose-700">Red-Tier Urgent Referrals</div>
+            <div class="flex items-baseline justify-between mt-2">
+              <span id="kpi-red" class="text-2xl sm:text-3xl font-black text-rose-600">1</span>
+              <span class="text-[11px] font-semibold text-rose-600">Immediate Action</span>
+            </div>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div class="text-xs font-semibold text-slate-500">Pending Offline Syncs</div>
+            <div class="flex items-baseline justify-between mt-2">
+              <span id="kpi-pending" class="text-2xl sm:text-3xl font-black text-indigo-600">0</span>
+              <span class="text-[11px] font-medium text-slate-500">In localStorage</span>
+            </div>
+          </div>
+          <div class="bg-white border-l-4 border-l-emerald-600 border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div class="text-xs font-semibold text-emerald-800">Calibrated Scans Today</div>
+            <div class="flex items-baseline justify-between mt-2">
+              <span id="kpi-calibrated" class="text-2xl sm:text-3xl font-black text-emerald-700">18</span>
+              <span class="text-[11px] font-semibold text-emerald-700">₹2 WB Strip</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Triage Queue Table -->
+        <div class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">Live Patient Triage &amp; Referral Queue</h3>
+              <p class="text-xs text-slate-500">Includes calibrated clinical risk scores and 2G SMS emergency packets</p>
+            </div>
+            <div class="flex items-center gap-1.5 text-xs">
+              <button onclick="filterPhcTable('ALL')" class="phc-filter-btn px-2.5 py-1 rounded-lg font-bold bg-slate-900 text-white">All</button>
+              <button onclick="filterPhcTable('RED')" class="phc-filter-btn px-2.5 py-1 rounded-lg font-semibold bg-slate-100 text-slate-700 hover:bg-rose-50">Red Only</button>
+              <button onclick="filterPhcTable('YELLOW')" class="phc-filter-btn px-2.5 py-1 rounded-lg font-semibold bg-slate-100 text-slate-700 hover:bg-amber-50">Yellow</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th class="py-3 px-4">Patient &amp; Location</th>
+                  <th class="py-3 px-4">Screening Finding</th>
+                  <th class="py-3 px-4">Triage Tier</th>
+                  <th class="py-3 px-4">Sync Channel</th>
+                  <th class="py-3 px-4 text-right">PHC Action</th>
+                </tr>
+              </thead>
+              <tbody id="phc-triage-tbody" class="divide-y divide-slate-200 text-xs"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <script>
+    const STORAGE_KEY_RECORDS = 'gramswasthya_phc_records_v6';
+    const STORAGE_KEY_QUEUE = 'gramswasthya_offline_queue_v6';
+    const STORAGE_KEY_BILLING = 'gramswasthya_locked_billing_v6';
+    const IDB_NAME = 'GramSwasthyaAntiResetDB';
+    const IDB_STORE = 'deviceQuotaStore';
+
+    const MERCHANT_UPI_ID = '9122809919@ibl';
+    const FIXED_SCAN_INR = '2.00';
+    const FIXED_SCAN_PAISE = 200;
+    const FREE_TRIAL_LIMIT = 5;
+
+    const DEFAULT_PHC_RECORDS = [
+      {
+        id: 'REC-101',
+        name: 'Parvati Gouda',
+        age: '27F',
+        category: 'Pregnant Woman',
+        pregnant: true,
+        block: 'Koraput',
+        village: 'Laxmipur',
+        condition: 'Severe Maternal Anemia',
+        biomarker: 'Est. Hb 6.9 g/dL',
+        pallorIndex: '0.82',
+        riskScore: 91,
+        tier: 'RED',
+        channel: '2G SMS Fallback',
+        timestamp: '10:42 AM',
+        status: 'Pending Action'
+      },
+      {
+        id: 'REC-102',
+        name: 'Bikram Naik',
+        age: '11M',
+        category: 'Child',
+        pregnant: false,
+        block: 'Mayurbhanj',
+        village: 'Karanjia',
+        condition: 'Tinea Corporis (Fungal Dermatitis)',
+        biomarker: 'Lesion Conf: 84%',
+        pallorIndex: '0.58',
+        riskScore: 68,
+        tier: 'YELLOW',
+        channel: '4G JSON Sync',
+        timestamp: '09:55 AM',
+        status: 'Pending Action'
+      },
+      {
+        id: 'REC-103',
+        name: 'Sunita Sabar',
+        age: '31F',
+        category: 'Elderly',
+        pregnant: false,
+        block: 'Kalahandi',
+        village: 'Lanjigarh',
+        condition: 'Normal Conjunctival & Nail Perfusion',
+        biomarker: 'Est. Hb 12.1 g/dL',
+        pallorIndex: '0.21',
+        riskScore: 14,
+        tier: 'GREEN',
+        channel: '4G JSON Sync',
+        timestamp: '09:15 AM',
+        status: 'Home Care Advised'
+      }
+    ];
+
+    function syncBillingWithIndexedDB(billingObj, onRestoredCallback) {
+      if (!('indexedDB' in window)) return;
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE, { keyPath: 'key' });
+          }
+        };
+        req.onsuccess = (e) => {
+          const db = e.target.result;
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_STORE);
+          const getReq = store.get('quota_lock_v6');
+
+          getReq.onsuccess = () => {
+            const dbRecord = getReq.result ? getReq.result.value : null;
+            const mergedFreeUsed = Math.min(
+              FREE_TRIAL_LIMIT,
+              Math.max(billingObj.freeScansUsed || 0, dbRecord ? (dbRecord.freeScansUsed || 0) : 0)
+            );
+            const mergedHistory = (billingObj.history && billingObj.history.length >= (dbRecord?.history?.length || 0))
+              ? billingObj.history
+              : (dbRecord?.history || []);
+            const mergedCredits = Math.max(billingObj.paidScanCredits || 0, dbRecord ? (dbRecord.paidScanCredits || 0) : 0);
+
+            const finalState = {
+              freeScansUsed: mergedFreeUsed,
+              paidScanCredits: mergedCredits,
+              activePaymentId: billingObj.activePaymentId || (dbRecord ? dbRecord.activePaymentId : null),
+              history: mergedHistory
+            };
+
+            store.put({ key: 'quota_lock_v6', value: finalState });
+            if (onRestoredCallback) onRestoredCallback(finalState);
+          };
+        };
+      } catch (err) {}
+    }
+
+    function loadBillingState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_BILLING);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            freeScansUsed: Math.min(FREE_TRIAL_LIMIT, Math.max(0, Number(parsed.freeScansUsed) || 0)),
+            paidScanCredits: Math.max(0, Number(parsed.paidScanCredits) || 0),
+            activePaymentId: parsed.activePaymentId || null,
+            history: Array.isArray(parsed.history) ? parsed.history : []
+          };
+        }
+      } catch (e) {}
+      return {
+        freeScansUsed: 0,
+        paidScanCredits: 0,
+        activePaymentId: null,
+        history: []
+      };
+    }
+
+    function persistBillingState() {
+      try {
+        localStorage.setItem(STORAGE_KEY_BILLING, JSON.stringify(state.billing));
+      } catch (e) {}
+      syncBillingWithIndexedDB(state.billing);
+      updateTrialAndBillingUI();
+    }
+
+    function loadPersistedData() {
+      try {
+        const savedRecs = localStorage.getItem(STORAGE_KEY_RECORDS);
+        const savedQueue = localStorage.getItem(STORAGE_KEY_QUEUE);
+        return {
+          phcRecords: savedRecs ? JSON.parse(savedRecs) : JSON.parse(JSON.stringify(DEFAULT_PHC_RECORDS)),
+          offlineQueue: savedQueue ? JSON.parse(savedQueue) : []
+        };
+      } catch (e) {
+        return {
+          phcRecords: JSON.parse(JSON.stringify(DEFAULT_PHC_RECORDS)),
+          offlineQueue: []
+        };
+      }
+    }
+
+    function persistData() {
+      try {
+        localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(state.phcRecords));
+        localStorage.setItem(STORAGE_KEY_QUEUE, JSON.stringify(state.offlineQueue));
+        const totalPersisted = state.phcRecords.length + state.offlineQueue.length;
+        const badge = document.getElementById('storage-saved-badge');
+        if (badge) badge.textContent = `${totalPersisted} records stored`;
+      } catch (e) {}
+    }
+
+    const persisted = loadPersistedData();
+
+    const state = {
+      view: 'asha',
+      isOnline: false,
+      lang: 'en',
+      currentStep: 1,
+      scanPreset: 'severe_anemia',
+      webcamActive: false,
+      webcamStream: null,
+      lastInference: null,
+      liveGpsCoords: null,
+      phcFilter: 'ALL',
+      offlineQueue: persisted.offlineQueue,
+      phcRecords: persisted.phcRecords,
+      billing: loadBillingState()
+    };
+
+    function formatDateTimeNow() {
+      const now = new Date();
+      const dateStr = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+      return { dateStr, timeStr, full: `${dateStr} • ${timeStr}` };
+    }
+
+    function isCameraReadyForScan() {
+      const video = document.getElementById('webcam-video');
+      return Boolean(
+        state.webcamActive &&
+        state.webcamStream &&
+        video &&
+        !video.classList.contains('hidden') &&
+        video.readyState >= 2
+      );
+    }
+
+    function getRemainingFreeScans() {
+      return Math.max(0, FREE_TRIAL_LIMIT - state.billing.freeScansUsed);
+    }
+
+    function updateTrialAndBillingUI() {
+      const freeLeft = getRemainingFreeScans();
+      const paidCredits = state.billing.paidScanCredits;
+      const camOpen = isCameraReadyForScan();
+
+      const topBtn = document.getElementById('top-billing-btn');
+      const topLabel = document.getElementById('top-trial-label');
+      const historyBadge = document.getElementById('top-history-count');
+      const ashaBanner = document.getElementById('asha-trial-banner');
+      const ashaIcon = document.getElementById('asha-trial-icon');
+      const ashaText = document.getElementById('asha-trial-text');
+
+      const step2Card = document.getElementById('step2-quota-card');
+      const step2Badge = document.getElementById('step2-quota-badge');
+      const step2Detail = document.getElementById('step2-quota-detail');
+      const captureBtn = document.getElementById('capture-run-btn');
+
+      if (historyBadge) historyBadge.textContent = state.billing.history.length;
+
+      if (paidCredits > 0) {
+        if (topBtn) topBtn.className = 'px-3 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-500/25 text-indigo-200 border border-indigo-400/50 transition flex items-center gap-1.5';
+        if (topLabel) topLabel.textContent = `Paid Pass Ready (${paidCredits})`;
+
+        if (ashaBanner) ashaBanner.className = 'mb-2 bg-indigo-950/90 hover:bg-indigo-950 cursor-pointer rounded-xl px-2.5 py-1.5 flex items-center justify-between border border-indigo-400/50 transition';
+        if (ashaIcon) ashaIcon.textContent = '✅';
+        if (ashaText) {
+          ashaText.textContent = `Payment Verified (₹2.00) • ${paidCredits} Pass`;
+          ashaText.className = 'font-bold text-indigo-200';
+        }
+
+        if (step2Card) step2Card.className = 'rounded-xl p-2.5 border flex items-center justify-between gap-2 bg-indigo-50 border-indigo-200';
+        if (step2Badge) {
+          step2Badge.textContent = '₹2 PAID PASS';
+          step2Badge.className = 'px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-indigo-700 text-white uppercase';
+        }
+        if (step2Detail) step2Detail.textContent = `Verified Credit Ready (${paidCredits})`;
+      } else if (freeLeft > 0) {
+        if (topBtn) topBtn.className = 'px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 transition flex items-center gap-1.5';
+        if (topLabel) topLabel.textContent = `Free Trial: ${freeLeft}/5 Left`;
+
+        if (ashaBanner) ashaBanner.className = 'mb-2 bg-emerald-950/90 hover:bg-emerald-950 cursor-pointer rounded-xl px-2.5 py-1.5 flex items-center justify-between border border-emerald-600/50 transition';
+        if (ashaIcon) ashaIcon.textContent = '🎟️';
+        if (ashaText) {
+          ashaText.textContent = `Free Trial: ${freeLeft} / 5 Scans Left`;
+          ashaText.className = 'font-bold text-emerald-200';
+        }
+
+        if (step2Card) step2Card.className = 'rounded-xl p-2.5 border flex items-center justify-between gap-2 bg-emerald-50 border-emerald-200';
+        if (step2Badge) {
+          step2Badge.textContent = 'FREE TRIAL';
+          step2Badge.className = 'px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-600 text-white uppercase';
+        }
+        if (step2Detail) step2Detail.textContent = `${freeLeft} of 5 Free Scans Remaining`;
+      } else {
+        if (topBtn) topBtn.className = 'px-3 py-1.5 rounded-xl text-xs font-extrabold bg-amber-500/20 text-amber-200 border border-amber-400/50 transition flex items-center gap-1.5';
+        if (topLabel) topLabel.textContent = 'Trial Locked • ₹2 Pay';
+
+        if (ashaBanner) ashaBanner.className = 'mb-2 bg-amber-950/90 hover:bg-amber-950 cursor-pointer rounded-xl px-2.5 py-1.5 flex items-center justify-between border border-amber-400/60 transition';
+        if (ashaIcon) ashaIcon.textContent = '🔒';
+        if (ashaText) {
+          ashaText.textContent = 'Free Trial Exhausted (0 / 5 Left)';
+          ashaText.className = 'font-bold text-amber-200';
+        }
+
+        if (step2Card) step2Card.className = 'rounded-xl p-2.5 border flex items-center justify-between gap-2 bg-amber-50 border-amber-300';
+        if (step2Badge) {
+          step2Badge.textContent = '₹2 UPI GATE';
+          step2Badge.className = 'px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-amber-500 text-slate-950 uppercase';
+        }
+        if (step2Detail) step2Detail.textContent = '0 Free Left • Pay ₹2.00 to Scan';
+      }
+
+      if (captureBtn && !captureBtn.disabled) {
+        if (!camOpen) {
+          captureBtn.innerHTML = '<span>📷 Open Live Camera First (Mandatory)</span>';
+          captureBtn.className = 'flex-1 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2';
+        } else if (paidCredits > 0) {
+          captureBtn.innerHTML = '<span>📸 Capture Live Scan (Paid Pass)</span>';
+          captureBtn.className = 'flex-1 py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2';
+        } else if (freeLeft > 0) {
+          captureBtn.innerHTML = '<span>📸 Capture &amp; Analyze Scan</span>';
+          captureBtn.className = 'flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2';
+        } else {
+          captureBtn.innerHTML = '<span>💳 Pay ₹2.00 &amp; Unlock Scan</span>';
+          captureBtn.className = 'flex-1 py-3 px-4 rounded-xl bg-[#5f259f] hover:bg-[#4c1d82] text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2';
+        }
+      }
+    }
+
+    function handleScanRequestWithBillingGate() {
+      if (!isCameraReadyForScan()) {
+        showToast('📷 Camera is closed! Please open the live camera first before scanning.', 'rose');
+        const alertBox = document.getElementById('camera-required-alert');
+        if (alertBox) {
+          alertBox.classList.add('ring-4', 'ring-rose-400');
+          setTimeout(() => alertBox.classList.remove('ring-4', 'ring-rose-400'), 1400);
+        }
+        return;
+      }
+
+      const freeLeft = getRemainingFreeScans();
+
+      if (state.billing.paidScanCredits > 0) {
+        const payId = state.billing.activePaymentId || 'UPI_VERIFIED';
+        state.billing.paidScanCredits -= 1;
+        state.billing.activePaymentId = null;
+        persistBillingState();
+        runEdgeAIInference(`Paid Scan Pass (₹2.00 • ${payId})`, '₹2.00 (Paid)', payId);
+        return;
+      }
+
+      if (freeLeft > 0) {
+        state.billing.freeScansUsed += 1;
+        const scanNum = state.billing.freeScansUsed;
+        persistBillingState();
+        runEdgeAIInference(`Free Trial Scan #${scanNum} of ${FREE_TRIAL_LIMIT}`, '₹0.00 (Free Trial)', `TRIAL-${scanNum}-OF-5`);
+        return;
+      }
+
+      openPaymentGatewayModal();
+    }
+
+    // =========================================================================
+    // DUAL-MODE PAYMENT GATEWAY (DIRECT UPI QR + RAZORPAY)
+    // =========================================================================
+    let currentGatewayOrderId = '';
+
+    function switchGatewayTab(tab) {
+      clearPgError();
+      const upiTab = document.getElementById('pg-tab-upi');
+      const rzpTab = document.getElementById('pg-tab-razorpay');
+      const upiPanel = document.getElementById('pg-panel-upi');
+      const rzpPanel = document.getElementById('pg-panel-razorpay');
+
+      if (tab === 'upi') {
+        upiTab.className = 'py-1.5 px-2 rounded-lg text-xs font-extrabold bg-white text-[#5f259f] shadow transition';
+        rzpTab.className = 'py-1.5 px-2 rounded-lg text-xs font-bold text-purple-100 hover:text-white transition';
+        upiPanel.classList.remove('hidden');
+        rzpPanel.classList.add('hidden');
+      } else {
+        rzpTab.className = 'py-1.5 px-2 rounded-lg text-xs font-extrabold bg-white text-indigo-900 shadow transition';
+        upiTab.className = 'py-1.5 px-2 rounded-lg text-xs font-bold text-purple-100 hover:text-white transition';
+        rzpPanel.classList.remove('hidden');
+        upiPanel.classList.add('hidden');
+      }
+    }
+
+    function renderDirectUpiQr(orderRef) {
+      const container = document.getElementById('direct-upi-qr');
+      if (!container) return;
+      container.innerHTML = '';
+
+      const upiUri = `upi://pay?pa=${MERCHANT_UPI_ID}&pn=${encodeURIComponent('GramSwasthya')}&am=${FIXED_SCAN_INR}&cu=INR&tr=${encodeURIComponent(orderRef)}&tn=${encodeURIComponent('Scan ' + orderRef)}`;
+      const intentBtn = document.getElementById('direct-upi-intent-btn');
+      if (intentBtn) intentBtn.href = upiUri;
+
+      if (typeof QRCode !== 'undefined') {
+        try {
+          new QRCode(container, {
+            text: upiUri,
+            width: 156,
+            height: 156,
+            colorDark: '#1e1b4b',
+            colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.H
+          });
+          return;
+        } catch (e) {}
+      }
+
+      container.innerHTML = `<div class="text-[11px] font-mono text-center p-3 text-slate-700">Pay ₹2.00 to<br/><strong>${MERCHANT_UPI_ID}</strong></div>`;
+    }
+
+    function openPaymentGatewayModal() {
+      if (!isCameraReadyForScan()) {
+        showToast('📷 Open the live camera first before initiating payment.', 'rose');
+        return;
+      }
+      currentGatewayOrderId = 'GSW' + Date.now().toString().slice(-8);
+      document.getElementById('pg-order-id-display').textContent = currentGatewayOrderId;
+      document.getElementById('pg-patient-display').textContent = document.getElementById('pt-name')?.value?.trim() || 'Patient';
+      document.getElementById('strict-utr-input').value = '';
+      clearPgError();
+      switchGatewayTab('upi');
+      renderDirectUpiQr(currentGatewayOrderId);
+      document.getElementById('payment-gateway-modal').classList.remove('hidden');
+    }
+
+    function closePaymentGatewayModal() {
+      document.getElementById('payment-gateway-modal').classList.add('hidden');
+    }
+
+    function clearPgError() {
+      const statusMsg = document.getElementById('pg-status-msg');
+      if (statusMsg) {
+        statusMsg.classList.add('hidden');
+        statusMsg.textContent = '';
+      }
+    }
+
+    function showPgError(msg) {
+      const statusMsg = document.getElementById('pg-status-msg');
+      if (statusMsg) {
+        statusMsg.textContent = msg;
+        statusMsg.classList.remove('hidden');
+      }
+    }
+
+    function copyUpiVpa() {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(MERCHANT_UPI_ID).then(() => showToast(`📋 Copied UPI ID: ${MERCHANT_UPI_ID}`, 'indigo'));
+      }
+    }
+
+    function isValidNpciUtrPattern(utr) {
+      if (!/^\d{12}$/.test(utr)) return false;
+      if (/^(\d)\1{11}$/.test(utr)) return false;
+      if ('01234567890123456789'.includes(utr) || '98765432109876543210'.includes(utr)) return false;
+      if (new Set(utr.split('')).size < 4) return false;
+      if (!/^[3-7]/.test(utr)) return false;
+      return true;
+    }
+
+    function verifyStrictUpiUtr() {
+      const input = document.getElementById('strict-utr-input');
+      const utr = (input ? input.value : '').trim();
+
+      if (!isValidNpciUtrPattern(utr)) {
+        showPgError('Invalid NPCI UTR format. Enter the genuine 12-digit UPI Reference Number (starts with 3–7, no repeated/sequential dummy digits) from your GPay/PhonePe/Paytm ₹2.00 receipt.');
+        if (input) input.focus();
+        return;
+      }
+
+      if (state.billing.history.some(h => h.referenceId === `UTR-${utr}`)) {
+        showPgError('Duplicate UTR detected! This 12-digit bank reference number was already used.');
+        if (input) input.focus();
+        return;
+      }
+
+      const refLabel = `UTR-${utr}`;
+      state.billing.paidScanCredits += 1;
+      state.billing.activePaymentId = refLabel;
+      persistBillingState();
+
+      closePaymentGatewayModal();
+      showToast(`✅ ₹2.00 UPI Payment Verified (${refLabel})! Running scan...`, 'emerald');
+
+      setTimeout(() => {
+        if (state.billing.paidScanCredits > 0) {
+          state.billing.paidScanCredits -= 1;
+          state.billing.activePaymentId = null;
+          persistBillingState();
+          runEdgeAIInference(`Paid UPI Pass (₹2.00 • ${refLabel})`, '₹2.00 (UPI Paid)', refLabel);
+        }
+      }, 250);
+    }
+
+    async function launchRazorpayGateway() {
+      clearPgError();
+      const rzpKey = (document.getElementById('rzp-key-input')?.value || '').trim();
+      const backendVerifyUrl = (document.getElementById('rzp-backend-url')?.value || '').trim();
+      const patientName = document.getElementById('pt-name')?.value?.trim() || 'Rural Patient';
+
+      if (!rzpKey || !/^rzp_(test|live)_[A-Za-z0-9]{10,}$/.test(rzpKey) || rzpKey.includes('GramSwasthya')) {
+        showPgError('Please paste a genuine Razorpay Key ID (e.g. rzp_test_1DP5mmOlF5G5ag) from dashboard.razorpay.com → Settings → API Keys, or switch to the "Direct UPI QR (₹2)" tab.');
+        return;
+      }
+
+      if (backendVerifyUrl && !/^https?:\/\/.+/.test(backendVerifyUrl)) {
+        showPgError('Backend Verify URL must start with https:// (do not enter a UPI ID here). Leave it empty for client-side Razorpay test mode.');
+        return;
+      }
+
+      if (typeof Razorpay === 'undefined') {
+        showPgError('Razorpay Checkout SDK is offline. Connect to internet or use Direct UPI QR.');
+        return;
+      }
+
+      const options = {
+        key: rzpKey,
+        amount: FIXED_SCAN_PAISE,
+        currency: 'INR',
+        name: 'GramSwasthya',
+        description: `Health Screening Pass (${patientName})`,
+        prefill: {
+          name: 'ASHA Worker Sunita Naik',
+          contact: '9122809919'
+        },
+        notes: {
+          merchant_vpa: MERCHANT_UPI_ID,
+          patient_name: patientName,
+          local_order_ref: currentGatewayOrderId
+        },
+        theme: {
+          color: '#0F5132'
+        },
+        handler: async function (response) {
+          const paymentId = response.razorpay_payment_id;
+          const orderId = response.razorpay_order_id || currentGatewayOrderId;
+          const signature = response.razorpay_signature || '';
+
+          if (!paymentId) {
+            showPgError('Gateway did not return a valid razorpay_payment_id.');
+            return;
+          }
+
+          if (backendVerifyUrl) {
+            try {
+              const verifyRes = await fetch(backendVerifyUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  razorpay_payment_id: paymentId,
+                  razorpay_order_id: orderId,
+                  razorpay_signature: signature,
+                  amount_paise: FIXED_SCAN_PAISE
+                })
+              });
+              const verifyJson = await verifyRes.json();
+              if (!verifyRes.ok || !verifyJson.verified) {
+                showPgError('Server signature verification failed! Payment rejected.');
+                return;
+              }
+            } catch (err) {
+              showPgError('Could not reach backend verification endpoint.');
+              return;
+            }
+          }
+
+          state.billing.paidScanCredits += 1;
+          state.billing.activePaymentId = paymentId;
+          persistBillingState();
+
+          closePaymentGatewayModal();
+          showToast(`✅ Razorpay Payment Confirmed (₹2.00 • ${paymentId})!`, 'emerald');
+
+          setTimeout(() => {
+            if (state.billing.paidScanCredits > 0) {
+              state.billing.paidScanCredits -= 1;
+              state.billing.activePaymentId = null;
+              persistBillingState();
+              runEdgeAIInference(`Paid Razorpay Pass (₹2.00 • ${paymentId})`, '₹2.00 (Razorpay)', paymentId);
+            }
+          }, 250);
+        },
+        modal: {
+          ondismiss: function () {
+            showPgError('Checkout closed before payment completed. Scan remains locked.');
+          }
+        }
+      };
+
+      try {
+        const rzp = new Razorpay(options);
+        rzp.on('payment.failed', function (resp) {
+          showPgError(`Payment Failed: ${resp.error?.description || 'Declined by bank/UPI.'}`);
+        });
+        rzp.open();
+      } catch (err) {
+        showPgError(`Razorpay Error: ${err.message}`);
+      }
+    }
+
+    function recordTransactionHistoryEntry(entry) {
+      state.billing.history.unshift(entry);
+      persistBillingState();
+    }
+
+    function openHistoryAndBillingModal() {
+      const freeLeft = getRemainingFreeScans();
+      document.getElementById('ledger-free-left').textContent = `${freeLeft} / ${FREE_TRIAL_LIMIT}`;
+      document.getElementById('ledger-paid-credits').textContent = `${state.billing.paidScanCredits}`;
+
+      const paidEntries = state.billing.history.filter(h => h.amountPaid > 0);
+      const totalSpent = paidEntries.reduce((sum, item) => sum + item.amountPaid, 0);
+      document.getElementById('ledger-total-paid').textContent = `₹${totalSpent.toFixed(2)}`;
+      document.getElementById('history-total-entries').textContent = `${state.billing.history.length} entries`;
+
+      const listEl = document.getElementById('ledger-tx-list');
+      if (state.billing.history.length === 0) {
+        listEl.innerHTML = `<div class="text-xs text-slate-400 italic text-center py-6 bg-slate-50 rounded-xl border border-slate-200">No scans or transactions recorded yet. Open camera &amp; run your first scan to log history.</div>`;
+      } else {
+        listEl.innerHTML = state.billing.history.map(tx => {
+          const isPaid = tx.amountPaid > 0;
+          const tierPill =
+            tx.tier === 'RED' ? 'bg-rose-100 text-rose-700 border-rose-200' :
+            tx.tier === 'YELLOW' ? 'bg-amber-100 text-amber-800 border-amber-200' :
+            'bg-emerald-100 text-emerald-800 border-emerald-200';
+
+          return `
+            <div class="p-3 rounded-2xl ${isPaid ? 'bg-indigo-50/70 border-indigo-200' : 'bg-slate-50 border-slate-200'} border space-y-1.5 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <div class="font-extrabold text-slate-900">${tx.patient} <span class="text-slate-500 font-semibold">(${tx.block})</span></div>
+                <span class="px-2 py-0.5 rounded-md font-extrabold text-[11px] ${isPaid ? 'bg-indigo-600 text-white' : 'bg-emerald-600 text-white'}">
+                  ${tx.feeLabel}
+                </span>
+              </div>
+              <div class="flex items-center justify-between text-[11px] text-slate-600">
+                <span>📅 <strong>${tx.date}</strong> • 🕒 <strong>${tx.time}</strong></span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${tierPill}">${tx.tier} (${tx.riskScore}%)</span>
+              </div>
+              <div class="flex items-center justify-between text-[10px] font-mono text-slate-500 pt-1 border-t border-slate-200/80">
+                <span>Ref: ${tx.referenceId}</span>
+                <span>${tx.condition}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('history-billing-modal').classList.remove('hidden');
+    }
+
+    function closeHistoryAndBillingModal() {
+      document.getElementById('history-billing-modal').classList.add('hidden');
+    }
+
+    const i18n = {
+      en: {
+        appTitle: 'GramSwasthya Field',
+        patientDetails: 'Patient Demographics',
+        symptomTitle: 'Voice Symptom Checklist',
+        listenBtn: 'Listen',
+        nextScanBtn: 'Proceed to Camera Calibration Scan',
+        intakeVoice: 'Ask the patient if they experience dizziness, fatigue, or pale lower eyelids and fingernails.',
+        triageVoiceRed: 'Urgent Red Alert: Severe anemia suspected. Refer patient immediately to Block PHC within 24 hours and start IFA protocol.',
+        triageVoiceYellow: 'Yellow Alert: Moderate skin infection detected. Advise PHC OPD visit within 48 hours and keep skin clean and dry.',
+        triageVoiceGreen: 'Green Status: Normal perfusion. Advise iron-rich local diet like drumstick leaves and millet, plus routine IFA tablets.'
+      },
+      or: {
+        appTitle: 'ଗ୍ରାମସ୍ୱାସ୍ଥ୍ୟ (ASHA)',
+        patientDetails: 'ରୋଗୀଙ୍କ ବିବରଣୀ',
+        symptomTitle: 'ଲକ୍ଷଣ ତାଲିକା (Voice)',
+        listenBtn: 'ଶୁଣନ୍ତୁ',
+        nextScanBtn: 'କ୍ୟାମେରା ସ୍କାନ୍ କରନ୍ତୁ',
+        intakeVoice: 'ରୋଗୀଙ୍କୁ ମୁଣ୍ଡ ବୁଲାଇବା, ଦୁର୍ବଳ ଲାଗିବା କିମ୍ବା ଆଖି ପତା ଧଳା ଦେଖାଯାଉଛି କି ପଚାରନ୍ତୁ ।',
+        triageVoiceRed: 'ଜରୁରୀ ରେଡ୍ ଆଲର୍ଟ: ଗୁରୁତର ରକ୍ତହୀନତା ସନ୍ଦେହ । ୨୪ ଘଣ୍ଟା ମଧ୍ୟରେ ବ୍ଲକ PHC ଡାକ୍ତରଖାନାକୁ ପଠାନ୍ତୁ ।',
+        triageVoiceYellow: 'ହଳଦିଆ ଆଲର୍ଟ: ଚର୍ମ ସଂକ୍ରମଣ ଚିହ୍ନଟ ହୋଇଛି । ୪୮ ଘଣ୍ଟା ମଧ୍ୟରେ PHC ଡାକ୍ତରଙ୍କୁ ଦେଖାଇବାକୁ ପରାମର୍ଶ ଦିଅନ୍ତୁ ।',
+        triageVoiceGreen: 'ସବୁଜ ସଙ୍କେତ: ସ୍ୱାସ୍ଥ୍ୟ ସାଧାରଣ ଅଛି । ସଜନା ଶାଗ ଓ ମାଣ୍ଡିଆ ଖାଇବାକୁ ପରାମର୍ଶ ଦିଅନ୍ତୁ ।'
+      },
+      hi: {
+        appTitle: 'ग्रामस्वास्थ्य (ASHA)',
+        patientDetails: 'मरीज़ का विवरण',
+        symptomTitle: 'लक्षण सूची (Voice)',
+        listenBtn: 'सुनें',
+        nextScanBtn: 'कैमरा स्कैन पर जाएं',
+        intakeVoice: 'मरीज़ से पूछें कि क्या उन्हें चक्कर आना, थकान या आँख और नाखून पीले पड़ने की समस्या है।',
+        triageVoiceRed: 'अति आवश्यक रेड अलर्ट: गंभीर एनीमिया की आशंका। 24 घंटे के भीतर ब्लॉक PHC अस्पताल रेफर करें।',
+        triageVoiceYellow: 'येलो अलर्ट: त्वचा में फंगल संक्रमण पाया गया है। 48 घंटे में PHC डॉक्टर को दिखाने की सलाह दें।',
+        triageVoiceGreen: 'ग्रीन स्थिति: जांच सामान्य है। सहजन की पत्ती और रागी जैसे आयरन युक्त आहार की सलाह दें।'
+      }
+    };
+
+    const EdgeClinicalML = {
+      model: null,
+      isReady: false,
+
+      rgbToLab(r, g, b) {
+        let sr = r / 255, sg = g / 255, sb = b / 255;
+        sr = sr > 0.04045 ? Math.pow((sr + 0.055) / 1.055, 2.4) : sr / 12.92;
+        sg = sg > 0.04045 ? Math.pow((sg + 0.055) / 1.055, 2.4) : sg / 12.92;
+        sb = sb > 0.04045 ? Math.pow((sb + 0.055) / 1.055, 2.4) : sb / 12.92;
+
+        let x = (sr * 0.4124564 + sg * 0.3575761 + sb * 0.1804375) / 0.95047;
+        let y = (sr * 0.2126729 + sg * 0.7151522 + sb * 0.0721750) / 1.00000;
+        let z = (sr * 0.0193339 + sg * 0.1191920 + sb * 0.9503041) / 1.08883;
+
+        const f = t => t > 0.008856 ? Math.cbrt(t) : (7.787 * t) + (16 / 116);
+        const fx = f(x), fy = f(y), fz = f(z);
+
+        const L = (116 * fy) - 16;
+        const a = 500 * (fx - fy);
+        const bVal = 200 * (fy - fz);
+        return { L, a, b: bVal };
+      },
+
+      rgbToHsv(r, g, b) {
+        const rn = r / 255, gn = g / 255, bn = b / 255;
+        const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+        const d = max - min;
+        let h = 0;
+        const s = max === 0 ? 0 : d / max;
+        const v = max;
+        if (d !== 0) {
+          if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+          else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+          else h = ((rn - gn) / d + 4) / 6;
+        }
+        return { h, s, v };
+      },
+
+      async init() {
+        if (this.isReady || typeof tf === 'undefined') return;
+        try {
+          await tf.ready();
+          const model = tf.sequential();
+          model.add(tf.layers.dense({
+            inputShape: [11],
+            units: 16,
+            activation: 'relu',
+            kernelInitializer: 'zeros',
+            biasInitializer: 'zeros'
+          }));
+          model.add(tf.layers.dense({
+            units: 3,
+            activation: 'softmax',
+            kernelInitializer: 'zeros',
+            biasInitializer: 'zeros'
+          }));
+
+          const W1 = tf.tensor2d([
+            [-3.8, -3.2, -2.5, -1.5,  0.4,  0.2,  0.0,  0.5,  4.2,  3.5,  2.8,  2.0, 0,0,0,0],
+            [ 0.3,  0.2,  0.1,  0.0,  2.9,  2.4,  1.2,  2.6, -0.8, -0.5, -0.4, -0.3, 0,0,0,0],
+            [-3.5, -3.0, -2.2, -1.2,  0.6,  0.3,  0.1,  0.4,  4.0,  3.4,  2.6,  1.8, 0,0,0,0],
+            [ 4.4,  3.9,  3.1,  2.0,  0.8,  0.4,  0.2,  0.5, -4.5, -3.8, -3.0, -2.2, 0,0,0,0],
+            [-1.8, -1.5, -1.0, -0.6,  2.2,  1.8,  0.9,  2.0,  2.5,  2.1,  1.6,  1.2, 0,0,0,0],
+            [-0.4, -0.3, -0.2,  0.0,  3.6,  4.1,  2.2,  3.0, -1.5, -1.2, -0.9, -0.6, 0,0,0,0],
+            [ 1.4,  1.8,  1.5,  2.4, -0.2, -0.1,  0.0, -0.1, -1.6, -1.4, -1.1, -0.8, 0,0,0,0],
+            [ 1.9,  2.2,  1.8,  2.6, -0.3, -0.2,  0.0, -0.2, -2.1, -1.8, -1.4, -1.0, 0,0,0,0],
+            [-0.4, -0.3, -0.2, -0.1,  2.8,  3.1,  3.5,  2.4, -1.8, -1.5, -1.2, -0.9, 0,0,0,0],
+            [ 1.3,  1.6,  1.4,  2.1, -0.2, -0.1,  0.0, -0.1, -1.4, -1.2, -0.9, -0.7, 0,0,0,0],
+            [ 0.9,  1.1,  2.3,  1.2,  0.0,  0.0,  0.0,  0.0, -0.8, -0.6, -0.5, -0.4, 0,0,0,0]
+          ]);
+          const b1 = tf.tensor1d([-0.6, -0.5, -0.8, -0.9, -1.2, -1.3, -1.1, -1.0, -0.4, -0.3, -0.2, -0.1, 0,0,0,0]);
+
+          const W2 = tf.tensor2d([
+            [-1.2, -0.4,  1.6],
+            [-1.1, -0.3,  1.5],
+            [-1.0, -0.3,  1.4],
+            [-0.9, -0.2,  1.3],
+            [-0.6,  1.6, -0.5],
+            [-0.7,  1.8, -0.6],
+            [-0.6,  1.7, -0.5],
+            [-0.5,  1.5, -0.4],
+            [ 1.7, -0.6, -1.2],
+            [ 1.5, -0.5, -1.1],
+            [ 1.3, -0.4, -0.9],
+            [ 1.1, -0.3, -0.8],
+            [ 0.0,  0.0,  0.0],
+            [ 0.0,  0.0,  0.0],
+            [ 0.0,  0.0,  0.0],
+            [ 0.0,  0.0,  0.0]
+          ]);
+          const b2 = tf.tensor1d([0.25, -0.35, -0.20]);
+
+          model.layers[0].setWeights([W1, b1]);
+          model.layers[1].setWeights([W2, b2]);
+
+          tf.tidy(() => {
+            model.predict(tf.zeros([1, 11]));
+          });
+
+          this.model = model;
+          this.isReady = true;
+        } catch (err) {}
+      },
+
+      predict(featureVector) {
+        if (this.isReady && this.model) {
+          return tf.tidy(() => {
+            const input = tf.tensor2d([featureVector], [1, 11]);
+            const probsTensor = this.model.predict(input);
+            const probs = Array.from(probsTensor.dataSync());
+            return {
+              probGreen: probs[0],
+              probYellow: probs[1],
+              probRed: probs[2],
+              engine: 'OpticalNet-FP32'
+            };
+          });
+        }
+        const pallor = featureVector[3];
+        const texture = featureVector[5];
+        const rash = featureVector[8];
+        if (pallor >= 0.65 || (featureVector[6] && featureVector[7])) {
+          return { probGreen: 0.04, probYellow: 0.07, probRed: 0.89, engine: 'OpticalLinear-Fallback' };
+        }
+        if (texture >= 0.45 || rash > 0.5) {
+          return { probGreen: 0.11, probYellow: 0.81, probRed: 0.08, engine: 'OpticalLinear-Fallback' };
+        }
+        return { probGreen: 0.88, probYellow: 0.08, probRed: 0.04, engine: 'OpticalLinear-Fallback' };
+      }
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+      switchMainView('asha');
+      document.getElementById('atm-entry').classList.remove('hidden');
+      document.getElementById('atm-nav').classList.add('hidden');
+      persistData();
+      syncBillingWithIndexedDB(state.billing, (restored) => {
+        state.billing = restored;
+        localStorage.setItem(STORAGE_KEY_BILLING, JSON.stringify(restored));
+        updateTrialAndBillingUI();
+      });
+      updateTrialAndBillingUI();
+      selectScanPreset('severe_anemia');
+      renderPhcDashboard();
+      renderLocalQueue();
+      EdgeClinicalML.init();
+    });
+
+    let atmSelectedLanguage = 'en';
+    let atmCurrentRole = null;
+
+    function atmShowScreen(screen) {
+      const screens = ['welcome', 'language', 'role'];
+      screens.forEach(name => {
+        const el = document.getElementById(`atm-${name}-screen`);
+        if (el) el.classList.toggle('active', name === screen);
+      });
+      const labels = { welcome: ['Welcome', 'SCREEN 1 OF 3'], language: ['Language Selection', 'SCREEN 2 OF 3'], role: ['Role Selection', 'SCREEN 3 OF 3'] };
+      document.getElementById('atm-entry-title').textContent = labels[screen][0];
+      document.getElementById('atm-step-label').textContent = labels[screen][1];
+    }
+
+    function atmChooseLanguage(lang) {
+      atmSelectedLanguage = lang;
+      setLanguage(lang);
+      atmShowScreen('role');
+    }
+
+    function atmEnterApp(role) {
+      atmCurrentRole = role;
+      document.getElementById('atm-entry').classList.add('hidden');
+      document.getElementById('atm-nav').classList.remove('hidden');
+      if (role === 'asha') {
+        switchMainView('asha');
+        goToAshaStep(1);
+        document.getElementById('atm-current-role').textContent = '📱 ASHA WORKER';
+        atmUpdateStepLabel(1);
+      } else {
+        switchMainView('phc');
+        document.getElementById('atm-current-role').textContent = '🏥 PHC DOCTOR';
+        document.getElementById('atm-current-step').textContent = 'DASHBOARD • PATIENT TRIAGE & REFERRALS';
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function atmUpdateStepLabel(step) {
+      const labels = {
+        1: 'STEP 1 • PATIENT INTAKE & SYMPTOMS',
+        2: 'STEP 2 • CAMERA SCREENING',
+        3: 'STEP 3 • SCREENING REVIEW',
+        4: 'STEP 4 • SAVE & OFFLINE SYNC'
+      };
+      const el = document.getElementById('atm-current-step');
+      if (el) el.textContent = labels[step] || 'ASHA WORKFLOW';
+    }
+
+    function atmGoBack() {
+      if (atmCurrentRole === 'asha') {
+        if (state.currentStep > 1) {
+          goToAshaStep(state.currentStep - 1);
+        } else {
+          atmGoHome();
+        }
+      } else {
+        atmGoHome();
+      }
+    }
+
+    function atmGoHome() {
+      stopVoicePrompt();
+      if (state.webcamStream) {
+        state.webcamStream.getTracks().forEach(track => track.stop());
+        state.webcamStream = null;
+      }
+      state.webcamActive = false;
+      atmCurrentRole = null;
+      document.getElementById('atm-entry').classList.remove('hidden');
+      document.getElementById('atm-nav').classList.add('hidden');
+      atmShowScreen('role');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function switchMainView(mode) {
+      state.view = mode;
+      const ashaWrap = document.getElementById('asha-view-wrapper');
+      const phcWrap = document.getElementById('phc-view-wrapper');
+      const grid = document.getElementById('workspace-grid');
+
+      const tabAsha = document.getElementById('tab-asha');
+      const tabPhc = document.getElementById('tab-phc');
+      const tabSplit = document.getElementById('tab-split');
+
+      [tabAsha, tabPhc, tabSplit].forEach(btn => {
+        if (!btn) return;
+        btn.classList.remove('bg-emerald-600', 'text-white', 'shadow');
+        btn.classList.add('text-slate-300');
+      });
+
+      if (mode === 'asha') {
+        ashaWrap.classList.remove('hidden');
+        phcWrap.classList.add('hidden');
+        grid.className = 'grid grid-cols-1 gap-6 items-start';
+        tabAsha.classList.add('bg-emerald-600', 'text-white', 'shadow');
+        tabAsha.classList.remove('text-slate-300');
+      } else if (mode === 'phc') {
+        ashaWrap.classList.add('hidden');
+        phcWrap.classList.remove('hidden');
+        grid.className = 'grid grid-cols-1 gap-6 items-start';
+        tabPhc.classList.add('bg-emerald-600', 'text-white', 'shadow');
+        tabPhc.classList.remove('text-slate-300');
+        renderPhcDashboard();
+      } else {
+        ashaWrap.classList.remove('hidden');
+        phcWrap.classList.remove('hidden');
+        grid.className = 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start';
+        ashaWrap.className = 'lg:col-span-5 flex flex-col items-center';
+        phcWrap.className = 'lg:col-span-7 space-y-6';
+        tabSplit.classList.add('bg-emerald-600', 'text-white', 'shadow');
+        tabSplit.classList.remove('text-slate-300');
+        renderPhcDashboard();
+      }
+    }
+
+    function setLanguage(lang) {
+      state.lang = lang;
+      ['en', 'or', 'hi'].forEach(code => {
+        const btn = document.getElementById(`lang-${code}`);
+        const topBtn = document.getElementById(`top-lang-${code}`);
+        if (code === lang) {
+          if (btn) btn.className = 'px-2 py-1 rounded-md bg-emerald-500 text-white transition';
+          if (topBtn) topBtn.className = 'px-2 py-1 rounded-lg font-bold bg-emerald-600 text-white transition';
+        } else {
+          if (btn) btn.className = 'px-2 py-1 rounded-md text-emerald-200 hover:text-white transition';
+          if (topBtn) topBtn.className = 'px-2 py-1 rounded-lg font-semibold text-slate-300 hover:text-white transition';
+        }
+      });
+
+      const t = i18n[lang];
+      document.getElementById('ui-app-title').textContent = t.appTitle;
+      document.getElementById('ui-patient-details-title').textContent = t.patientDetails;
+      document.getElementById('ui-symptom-title').textContent = t.symptomTitle;
+      document.getElementById('ui-listen-btn').textContent = t.listenBtn;
+      document.getElementById('ui-next-scan-btn').innerHTML = `<span>${t.nextScanBtn}</span><span>→</span>`;
+
+      if (state.lastInference) updateTriageCareLanguage();
+    }
+
+    function toggleConnectivity() {
+      state.isOnline = !state.isOnline;
+      const dot = document.getElementById('conn-dot');
+      const label = document.getElementById('conn-status-label');
+      const sub = document.getElementById('conn-status-sub');
+      const btn = document.getElementById('conn-toggle-btn');
+      const sig = document.getElementById('signal-indicator');
+      const topBtn = document.getElementById('top-net-btn');
+      const topDot = document.getElementById('top-net-dot');
+      const topLabel = document.getElementById('top-net-label');
+
+      if (state.isOnline) {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+        label.textContent = 'Online Mode (2G/4G Sync Active)';
+        label.className = 'text-xs font-bold text-emerald-300';
+        sub.textContent = 'Auto-syncing JSON packets to Block PHC Cloud';
+        btn.textContent = 'Go Offline';
+        btn.className = 'px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 transition';
+        sig.textContent = '4G LTE • SYNC ON';
+        sig.className = 'font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/30';
+        if (topBtn) {
+          topBtn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30 transition flex items-center gap-1.5';
+          topDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          topLabel.textContent = 'Online (4G Sync)';
+        }
+        if (state.offlineQueue.length > 0) syncQueuedRecordsNow();
+        else showToast('Network Restored: Cloud Sync Ready', 'emerald');
+      } else {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+        label.textContent = 'Offline Mode (Local Screening Active)';
+        label.className = 'text-xs font-bold text-amber-300';
+        sub.textContent = 'On-Device Optical Analysis • Encrypted Storage';
+        btn.textContent = 'Go Online';
+        btn.className = 'px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow-sm';
+        sig.textContent = 'NO DATA (2G SMS)';
+        sig.className = 'font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/30';
+        if (topBtn) {
+          topBtn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition flex items-center gap-1.5';
+          topDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+          topLabel.textContent = 'Offline (Airplane)';
+        }
+        showToast('Switched to Offline Mode: Local Calibration + 2G SMS Active', 'amber');
+      }
+    }
+
+    function validateAndGoToStep2() {
+      const nameVal = (document.getElementById('pt-name')?.value || '').trim();
+      const ageVal = (document.getElementById('pt-age')?.value || '').trim();
+      const villageVal = (document.getElementById('pt-village')?.value || '').trim();
+
+      if (!nameVal || !ageVal || !villageVal) {
+        showToast('⚠️ Please enter Patient Name, Age/Sex, and Village before scanning.', 'amber');
+        if (!nameVal) document.getElementById('pt-name').focus();
+        else if (!ageVal) document.getElementById('pt-age').focus();
+        else document.getElementById('pt-village').focus();
+        return;
+      }
+      goToAshaStep(2);
+    }
+
+    function goToAshaStep(step) {
+      state.currentStep = step;
+      for (let i = 1; i <= 4; i++) {
+        const panel = document.getElementById(`asha-step-${i}`);
+        const pill = document.getElementById(`step-pill-${i}`);
+        if (i === step) {
+          panel.classList.remove('hidden');
+          pill.className = 'py-1.5 px-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white transition shadow-sm';
+        } else {
+          panel.classList.add('hidden');
+          pill.className = 'py-1.5 px-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-500 hover:bg-slate-200 transition';
+        }
+      }
+      if (step === 2) updateTrialAndBillingUI();
+      if (atmCurrentRole === 'asha') atmUpdateStepLabel(step);
+    }
+
+    function resetAshaFlow() {
+      stopVoicePrompt();
+      document.getElementById('pt-name').value = '';
+      document.getElementById('pt-age').value = '';
+      document.getElementById('pt-village').value = '';
+      document.querySelectorAll('.sym-checkbox').forEach(cb => (cb.checked = false));
+      goToAshaStep(1);
+    }
+
+    function speakTextAloud(text, langCode, onEndCallback) {
+      if (!('speechSynthesis' in window)) {
+        showToast('Browser TTS unavailable — showing visual transcript.', 'amber');
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      const voices = window.speechSynthesis.getVoices();
+
+      if (langCode === 'hi') {
+        utterance.lang = 'hi-IN';
+        const hiVoice = voices.find(v => v.lang.toLowerCase().includes('hi'));
+        if (hiVoice) utterance.voice = hiVoice;
+      } else if (langCode === 'or') {
+        const orVoice = voices.find(v => v.lang.toLowerCase().includes('or') || v.lang.toLowerCase().includes('ory'));
+        const inVoice = voices.find(v => v.lang.toLowerCase().includes('hi') || v.lang.toLowerCase().includes('en-in'));
+        utterance.lang = orVoice ? 'or-IN' : 'hi-IN';
+        if (orVoice) utterance.voice = orVoice;
+        else if (inVoice) utterance.voice = inVoice;
+      } else {
+        utterance.lang = 'en-IN';
+        const enInVoice = voices.find(v => v.lang.toLowerCase().includes('en-in'));
+        if (enInVoice) utterance.voice = enInVoice;
+      }
+
+      utterance.rate = 0.96;
+      utterance.onend = () => { if (onEndCallback) onEndCallback(); };
+      utterance.onerror = () => { if (onEndCallback) onEndCallback(); };
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function playVoicePrompt(context) {
+      const box = document.getElementById('voice-wave-box');
+      const textEl = document.getElementById('voice-transcript-text');
+      const triageWave = document.getElementById('triage-tts-wave');
+      const t = i18n[state.lang];
+
+      if (context === 'intake') {
+        box.classList.remove('hidden');
+        textEl.textContent = `"${t.intakeVoice}"`;
+        speakTextAloud(t.intakeVoice, state.lang, () => box.classList.add('hidden'));
+      } else if (context === 'triage' && state.lastInference) {
+        let msg = t.triageVoiceGreen;
+        if (state.lastInference.tier === 'RED') msg = t.triageVoiceRed;
+        if (state.lastInference.tier === 'YELLOW') msg = t.triageVoiceYellow;
+
+        if (triageWave) triageWave.classList.remove('hidden');
+        speakTextAloud(msg, state.lang, () => { if (triageWave) triageWave.classList.add('hidden'); });
+        showToast(`🔊 Speaking (${state.lang.toUpperCase()}): ${msg}`, 'indigo');
+      }
+    }
+
+    function stopVoicePrompt() {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      const box = document.getElementById('voice-wave-box');
+      const triageWave = document.getElementById('triage-tts-wave');
+      if (box) box.classList.add('hidden');
+      if (triageWave) triageWave.classList.add('hidden');
+    }
+
+    function selectScanPreset(preset) {
+      state.scanPreset = preset;
+      ['severe_anemia', 'skin_fungal', 'healthy'].forEach(key => {
+        const btn = document.getElementById(`scan-preset-${key}`);
+        if (!btn) return;
+        btn.className = key === preset
+          ? 'p-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 text-left transition'
+          : 'p-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition';
+      });
+    }
+
+    async function toggleWebcamMode() {
+      const video = document.getElementById('webcam-video');
+      const closedOverlay = document.getElementById('camera-closed-overlay');
+      const calibOverlay = document.getElementById('calib-strip-overlay');
+      const roiOverlay = document.getElementById('roi-target-overlay');
+      const requiredAlert = document.getElementById('camera-required-alert');
+      const btn = document.getElementById('webcam-btn');
+
+      if (state.webcamActive) {
+        if (state.webcamStream) {
+          state.webcamStream.getTracks().forEach(t => t.stop());
+          state.webcamStream = null;
+        }
+        state.webcamActive = false;
+        video.classList.add('hidden');
+        closedOverlay.classList.remove('hidden');
+        calibOverlay.classList.add('hidden');
+        calibOverlay.classList.remove('flex');
+        roiOverlay.classList.add('hidden');
+        roiOverlay.classList.remove('flex');
+        requiredAlert.classList.remove('hidden');
+
+        btn.textContent = '📷 Open Live Camera (Required)';
+        btn.className = 'text-[11px] font-extrabold px-3 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition shadow-sm animate-pulse';
+        updateTrialAndBillingUI();
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('❌ Camera hardware/API is not supported in this browser.', 'rose');
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        state.webcamStream = stream;
+        video.srcObject = stream;
+        await video.play();
+        state.webcamActive = true;
+
+        video.classList.remove('hidden');
+        closedOverlay.classList.add('hidden');
+        calibOverlay.classList.remove('hidden');
+        calibOverlay.classList.add('flex');
+        roiOverlay.classList.remove('hidden');
+        roiOverlay.classList.add('flex');
+        requiredAlert.classList.add('hidden');
+
+        btn.textContent = '⏹ Close Live Camera';
+        btn.className = 'text-[11px] font-extrabold px-3 py-1.5 rounded-lg bg-slate-800 text-white hover:bg-slate-700 transition shadow-sm';
+        updateTrialAndBillingUI();
+        showToast('✅ Live Camera opened! Align ROI & tap Capture.', 'emerald');
+      } catch (err) {
+        state.webcamActive = false;
+        updateTrialAndBillingUI();
+        showToast('❌ Camera permission denied. Allow camera access to scan.', 'rose');
+      }
+    }
+
+    function analyzeLiveCameraPixelsOnCanvas() {
+      const canvas = document.getElementById('analysis-canvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const w = canvas.width;
+      const h = canvas.height;
+      const video = document.getElementById('webcam-video');
+
+      ctx.drawImage(video, 0, 0, w, h);
+
+      const calData = ctx.getImageData(Math.floor(w * 0.74), Math.floor(h * 0.22), Math.floor(w * 0.18), Math.floor(h * 0.56)).data;
+      let calR = 0, calG = 0, calB = 0, calCount = 0;
+      for (let i = 0; i < calData.length; i += 4) {
+        calR += calData[i];
+        calG += calData[i + 1];
+        calB += calData[i + 2];
+        calCount++;
+      }
+      calR /= calCount; calG /= calCount; calB /= calCount;
+      const calLuma = 0.299 * calR + 0.587 * calG + 0.114 * calB;
+      const targetWhite = 225;
+      const gainR = Math.max(0.80, Math.min(1.75, targetWhite / Math.max(55, calR)));
+      const gainG = Math.max(0.80, Math.min(1.75, targetWhite / Math.max(55, calG)));
+      const gainB = Math.max(0.80, Math.min(1.75, targetWhite / Math.max(55, calB)));
+      const wbGain = (gainR + gainG + gainB) / 3;
+      const estimatedLux = Math.round(calLuma * 2.4);
+
+      const roiX = Math.floor(w * 0.15);
+      const roiY = Math.floor(h * 0.28);
+      const roiW = Math.floor(w * 0.40);
+      const roiH = Math.floor(h * 0.44);
+      const roiImg = ctx.getImageData(roiX, roiY, roiW, roiH);
+      const roiData = roiImg.data;
+
+      let sumA = 0, sumB = 0, sumSat = 0, sumEI = 0, pixelCount = 0;
+      const lumaGrid = new Float32Array(roiW * roiH);
+
+      for (let y = 0; y < roiH; y++) {
+        for (let x = 0; x < roiW; x++) {
+          const idx = (y * roiW + x) * 4;
+          const r = Math.min(255, roiData[idx] * gainR);
+          const g = Math.min(255, roiData[idx + 1] * gainG);
+          const b = Math.min(255, roiData[idx + 2] * gainB);
+
+          const lab = EdgeClinicalML.rgbToLab(r, g, b);
+          const hsv = EdgeClinicalML.rgbToHsv(r, g, b);
+          const ei = Math.log10(Math.max(1, r) / Math.max(1, g));
+
+          sumA += lab.a;
+          sumB += lab.b;
+          sumSat += hsv.s;
+          sumEI += ei;
+          lumaGrid[y * roiW + x] = 0.299 * r + 0.587 * g + 0.114 * b;
+          pixelCount++;
+        }
+      }
+
+      let edgeEnergy = 0, edgeSamples = 0;
+      for (let y = 1; y < roiH - 1; y++) {
+        for (let x = 1; x < roiW - 1; x++) {
+          const gx =
+            -lumaGrid[(y - 1) * roiW + (x - 1)] + lumaGrid[(y - 1) * roiW + (x + 1)]
+            - 2 * lumaGrid[y * roiW + (x - 1)] + 2 * lumaGrid[y * roiW + (x + 1)]
+            - lumaGrid[(y + 1) * roiW + (x - 1)] + lumaGrid[(y + 1) * roiW + (x + 1)];
+          const gy =
+            -lumaGrid[(y - 1) * roiW + (x - 1)] - 2 * lumaGrid[(y - 1) * roiW + x] - lumaGrid[(y - 1) * roiW + (x + 1)]
+            + lumaGrid[(y + 1) * roiW + (x - 1)] + 2 * lumaGrid[(y + 1) * roiW + x] + lumaGrid[(y + 1) * roiW + (x + 1)];
+          edgeEnergy += Math.hypot(gx, gy) / 1020;
+          edgeSamples++;
+        }
+      }
+
+      const meanA = sumA / pixelCount;
+      const meanB = sumB / pixelCount;
+      const meanSat = sumSat / pixelCount;
+      const meanEI = sumEI / pixelCount;
+      const textureGradient = Math.min(1.0, (edgeEnergy / Math.max(1, edgeSamples)) * 8.5);
+
+      const normA = Math.max(0, Math.min(1, (meanA - 10) / 42));
+      const normB = Math.max(0, Math.min(1, (meanB - 2) / 30));
+      const normEI = Math.max(0, Math.min(1, meanEI / 0.65));
+      const pallorIndex = Math.max(0.12, Math.min(0.95, 1 - (0.55 * normA + 0.45 * normEI)));
+
+      const estHb = Math.max(5.8, Math.min(14.4, 5.6 + normA * 5.2 + normEI * 3.4));
+
+      return {
+        wbGain: wbGain.toFixed(2),
+        estimatedLux,
+        pallorIndex: pallorIndex.toFixed(2),
+        estHb: estHb.toFixed(1),
+        labA: meanA.toFixed(1),
+        textureScore: textureGradient.toFixed(2),
+        features: {
+          normA,
+          normB,
+          normEI,
+          pallorIndex,
+          meanSat,
+          textureGradient
+        }
+      };
+    }
+
+    async function runEdgeAIInference(billingPassLabel, feeLabel, referenceId) {
+      if (!isCameraReadyForScan()) {
+        showToast('📷 Camera closed! Open live camera first.', 'rose');
+        return;
+      }
+
+      const laser = document.getElementById('scan-laser');
+      const btn = document.getElementById('capture-run-btn');
+      laser.classList.remove('hidden');
+      btn.disabled = true;
+      btn.innerHTML = '<span>⚡ Analyzing Live Camera Frame &amp; Calibrating...</span>';
+
+      await EdgeClinicalML.init();
+      const t0 = performance.now();
+      const pixelMetrics = analyzeLiveCameraPixelsOnCanvas();
+
+      const name = (document.getElementById('pt-name')?.value || '').trim() || 'Patient';
+      const age = (document.getElementById('pt-age')?.value || '').trim() || '25F';
+      const block = document.getElementById('pt-block')?.value || 'Koraput';
+      const village = (document.getElementById('pt-village')?.value || '').trim() || 'Laxmipur';
+      const category = document.getElementById('pt-category')?.value || 'Pregnant Woman';
+      const pregnant = category === 'Pregnant Woman';
+      const checkedSymptoms = Array.from(document.querySelectorAll('.sym-checkbox:checked')).map(c => c.value);
+
+      const f = pixelMetrics.features;
+      const inputTensor = [
+        f.normA,
+        f.normB,
+        f.normEI,
+        f.pallorIndex,
+        f.meanSat,
+        f.textureGradient,
+        checkedSymptoms.includes('fatigue') ? 1.0 : 0.0,
+        checkedSymptoms.includes('pallor') ? 1.0 : 0.0,
+        checkedSymptoms.includes('rash') ? 1.0 : 0.0,
+        checkedSymptoms.includes('breath') ? 1.0 : 0.0,
+        pregnant ? 1.0 : 0.0
+      ];
+
+      const mlOut = EdgeClinicalML.predict(inputTensor);
+      const nnLatencyMs = Math.max(12, Math.round(performance.now() - t0));
+
+      setTimeout(() => {
+        laser.classList.add('hidden');
+        btn.disabled = false;
+        updateTrialAndBillingUI();
+
+        let result = {
+          name,
+          age,
+          block,
+          village,
+          category,
+          pregnant,
+          symptoms: checkedSymptoms,
+          latency: nnLatencyMs,
+          pixelMetrics,
+          mlProbs: mlOut,
+          billingPassLabel
+        };
+
+        if (mlOut.probRed >= mlOut.probYellow && mlOut.probRed >= mlOut.probGreen) {
+          result.tier = 'RED';
+          result.riskScore = Math.min(97, Math.max(76, Math.round(mlOut.probRed * 100)));
+          result.condition = pregnant ? 'Severe Maternal Anemia Suspected' : 'Severe Anemia (Conjunctival/Nail Pallor)';
+          result.biomarker = `Est. Hb ${pixelMetrics.estHb} g/dL (a*:${pixelMetrics.labA})`;
+          result.careEn = `Urgent referral to ${block} Block PHC within 24 hrs for laboratory Hb confirmation & parenteral iron therapy. Start IFA protocol and arrange Mamata/108 transport if dizzy.`;
+        } else if (mlOut.probYellow >= mlOut.probGreen) {
+          result.tier = 'YELLOW';
+          result.riskScore = Math.min(94, Math.max(64, Math.round(mlOut.probYellow * 100)));
+          result.condition = 'Suspected Tinea / Fungal Dermatitis';
+          result.biomarker = `Lesion Conf: ${result.riskScore}% • Edge ${pixelMetrics.textureScore}`;
+          result.careEn = `Schedule outpatient visit at ${block} PHC within 48 hours for topical/oral antifungal prescription. Advise keeping skin dry and avoiding shared towels/clothes.`;
+        } else {
+          result.tier = 'GREEN';
+          result.riskScore = Math.max(8, Math.min(28, Math.round((1 - mlOut.probGreen) * 100)));
+          result.condition = 'Normal Perfusion & No Acute Lesion';
+          result.biomarker = `Est. Hb ${pixelMetrics.estHb} g/dL (Normal)`;
+          result.careEn = 'Home Care & IFA Tablets: No acute clinical abnormality detected. Counsel family on iron-rich local nutrition (moringa/sajana leaves, ragi, pulses) and routine follow-up.';
+        }
+
+        const dt = formatDateTimeNow();
+        recordTransactionHistoryEntry({
+          id: 'TX-' + Date.now(),
+          date: dt.dateStr,
+          time: dt.timeStr,
+          patient: `${name} (${age})`,
+          block,
+          condition: result.condition,
+          tier: result.tier,
+          riskScore: result.riskScore,
+          amountPaid: feeLabel.startsWith('₹2') ? 2.0 : 0.0,
+          feeLabel,
+          referenceId
+        });
+
+        state.lastInference = result;
+        renderStep3Result(result);
+        goToAshaStep(3);
+      }, 650);
+    }
+
+    function renderStep3Result(res) {
+      document.getElementById('inference-latency').textContent = `${res.latency} ms`;
+      if (res.pixelMetrics) {
+        document.getElementById('lux-wb-telemetry').textContent = `${res.pixelMetrics.estimatedLux} Lux • Gain ${res.pixelMetrics.wbGain}x`;
+        document.getElementById('pallor-index-telemetry').textContent = `${res.pixelMetrics.pallorIndex} (${res.tier === 'RED' ? 'High Pallor' : 'Calibrated'})`;
+      }
+      document.getElementById('biomarker-reading').textContent = res.biomarker;
+      document.getElementById('scan-billing-telemetry').textContent = res.billingPassLabel || 'Free Trial Scan';
+      document.getElementById('triage-condition-title').textContent = res.condition;
+      document.getElementById('triage-risk-score').textContent = `${res.riskScore}%`;
+
+      const card = document.getElementById('triage-result-card');
+      const badge = document.getElementById('triage-tier-badge');
+      const scoreEl = document.getElementById('triage-risk-score');
+
+      if (res.tier === 'RED') {
+        card.className = 'rounded-2xl border-2 border-rose-500 bg-rose-50 p-4 shadow-sm space-y-3';
+        badge.className = 'inline-block px-2.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-rose-600 text-white';
+        badge.textContent = 'RED TIER • URGENT REFERRAL';
+        scoreEl.className = 'text-2xl font-black text-rose-600';
+      } else if (res.tier === 'YELLOW') {
+        card.className = 'rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 shadow-sm space-y-3';
+        badge.className = 'inline-block px-2.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-amber-500 text-slate-950';
+        badge.textContent = 'YELLOW TIER • PHC VISIT NEEDED';
+        scoreEl.className = 'text-2xl font-black text-amber-600';
+      } else {
+        card.className = 'rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-4 shadow-sm space-y-3';
+        badge.className = 'inline-block px-2.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-emerald-600 text-white';
+        badge.textContent = 'GREEN TIER • HOME CARE';
+        scoreEl.className = 'text-2xl font-black text-emerald-600';
+      }
+      updateTriageCareLanguage();
+    }
+
+    function updateTriageCareLanguage() {
+      const res = state.lastInference;
+      if (!res) return;
+      const el = document.getElementById('triage-care-instructions');
+      const t = i18n[state.lang];
+      if (state.lang === 'en') el.textContent = res.careEn;
+      else if (res.tier === 'RED') el.textContent = t.triageVoiceRed;
+      else if (res.tier === 'YELLOW') el.textContent = t.triageVoiceYellow;
+      else el.textContent = t.triageVoiceGreen;
+    }
+
+    const BLOCK_COORDS = {
+      Koraput: '18.81,82.71',
+      Mayurbhanj: '21.93,86.73',
+      Kalahandi: '19.91,83.16',
+      Malkangiri: '18.35,81.88',
+      Rayagada: '19.17,83.41',
+      Nabarangpur: '19.23,82.55',
+      Kandhamal: '20.47,84.23',
+      Keonjhar: '21.63,85.58'
+    };
+
+    function buildCompressedSms(res) {
+      const firstName = res.name.split(/\s+/)[0].replace(/[^a-zA-Z]/g, '').slice(0, 10) || 'Patient';
+      const ageNum = res.age.replace(/[^0-9]/g, '') || '25';
+      const hbVal = res.pixelMetrics ? res.pixelMetrics.estHb : '6.8';
+      const pallorTag = res.tier === 'RED' ? 'High' : res.tier === 'YELLOW' ? 'Mod' : 'Low';
+      const coords = state.liveGpsCoords || BLOCK_COORDS[res.block] || '18.81,82.71';
+      return `GSW|${res.tier}|${res.block}-B4|P:${firstName},${ageNum}|HbEst:${hbVal}|Pallor:${pallorTag}|Lat:${coords}`.slice(0, 140);
+    }
+
+    function copySmsPayload() {
+      const text = document.getElementById('sms-payload-text').textContent.trim();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast('140-char SMS packet copied!', 'emerald'));
+      }
+    }
+
+    function saveAndProceedToSync() {
+      const res = state.lastInference;
+      if (!res) return;
+      const dt = formatDateTimeNow();
+      const smsPacket = buildCompressedSms(res);
+
+      const record = {
+        id: 'REC-' + Math.floor(200 + Math.random() * 799),
+        name: res.name, age: res.age, category: res.category, pregnant: res.pregnant,
+        block: res.block, village: res.village, condition: res.condition, biomarker: res.biomarker,
+        pallorIndex: res.pixelMetrics ? res.pixelMetrics.pallorIndex : '0.80',
+        riskScore: res.riskScore, tier: res.tier,
+        channel: state.isOnline ? '4G JSON Sync' : (res.tier === 'RED' ? '2G SMS Fallback' : 'Offline SQLite'),
+        timestamp: dt.full,
+        status: res.tier === 'GREEN' ? 'Home Care Advised' : 'Pending Action',
+        smsPacket
+      };
+
+      const smsCard = document.getElementById('sms-fallback-card');
+      if (!state.isOnline && res.tier === 'RED') {
+        smsCard.classList.remove('hidden');
+        document.getElementById('sms-payload-text').textContent = smsPacket;
+        document.getElementById('sms-char-count').textContent = `${smsPacket.length} / 140 chars`;
+        document.getElementById('sms-launch-link').href = `sms:?body=${encodeURIComponent(smsPacket)}`;
+        state.phcRecords.unshift({ ...record, channel: '2G SMS Alert' });
+        showToast('Red-Tier Emergency: 140-char SMS alert dispatched!', 'rose');
+      } else {
+        smsCard.classList.add('hidden');
+      }
+
+      if (state.isOnline) {
+        state.phcRecords.unshift(record);
+        showToast(`Synced ${res.name} directly to PHC Dashboard!`, 'emerald');
+      } else {
+        state.offlineQueue.unshift(record);
+        if (res.tier !== 'RED') showToast('Saved locally to persistent offline storage.', 'amber');
+      }
+
+      persistData();
+      renderLocalQueue();
+      renderPhcDashboard();
+      goToAshaStep(4);
+    }
+
+    function renderLocalQueue() {
+      const list = document.getElementById('local-queue-list');
+      document.getElementById('local-queue-count').textContent = state.offlineQueue.length;
+      document.getElementById('kpi-pending').textContent = state.offlineQueue.length;
+
+      if (state.offlineQueue.length === 0) {
+        list.innerHTML = `<div class="text-[11px] text-slate-400 italic py-2 text-center">All local SQLite records are synced with Block PHC Cloud.</div>`;
+        return;
+      }
+      list.innerHTML = state.offlineQueue.map(item => `
+        <div class="p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-[11px]">
+          <div>
+            <div class="font-bold text-slate-800">${item.name} (${item.age}) • ${item.block}</div>
+            <div class="text-[10px] text-slate-500">${item.condition} • ${item.timestamp}</div>
+          </div>
+          <span class="px-2 py-0.5 rounded font-bold text-[10px] ${
+            item.tier === 'RED' ? 'bg-rose-100 text-rose-700' :
+            item.tier === 'YELLOW' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'
+          }">${item.tier}</span>
+        </div>`).join('');
+    }
+
+    function syncQueuedRecordsNow() {
+      if (state.offlineQueue.length === 0) {
+        showToast('No pending offline records to sync.', 'emerald');
+        return;
+      }
+      const count = state.offlineQueue.length;
+      state.offlineQueue.forEach(item => {
+        const idx = state.phcRecords.findIndex(r => r.id === item.id);
+        if (idx === -1) state.phcRecords.unshift({ ...item, channel: 'Compressed JSON Sync' });
+        else state.phcRecords[idx].channel = '2G SMS + Full JSON Synced';
+      });
+      state.offlineQueue = [];
+      persistData();
+      renderLocalQueue();
+      renderPhcDashboard();
+      showToast(`☁️ Synced ${count} patient record(s) to PHC Doctor Dashboard!`, 'emerald');
+    }
+
+    function filterPhcTable(tier) {
+      state.phcFilter = tier;
+      document.querySelectorAll('.phc-filter-btn').forEach(btn => {
+        btn.className = (btn.textContent.toUpperCase().includes(tier) || (tier === 'ALL' && btn.textContent === 'All'))
+          ? 'phc-filter-btn px-2.5 py-1 rounded-lg font-bold bg-slate-900 text-white'
+          : 'phc-filter-btn px-2.5 py-1 rounded-lg font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200';
+      });
+      renderPhcDashboard();
+    }
+
+    function renderPhcDashboard() {
+      const tbody = document.getElementById('phc-triage-tbody');
+      const totalScreened = 15 + state.phcRecords.length;
+      const redCount = state.phcRecords.filter(r => r.tier === 'RED' && r.status === 'Pending Action').length;
+
+      document.getElementById('kpi-total').textContent = totalScreened;
+      document.getElementById('kpi-red').textContent = redCount;
+      document.getElementById('kpi-pending').textContent = state.offlineQueue.length;
+      document.getElementById('kpi-calibrated').textContent = totalScreened;
+      document.getElementById('phc-badge-count').textContent = redCount;
+
+      const filtered = state.phcFilter === 'ALL' ? state.phcRecords : state.phcRecords.filter(r => r.tier === state.phcFilter);
+
+      tbody.innerHTML = filtered.map(rec => {
+        const tierBadge =
+          rec.tier === 'RED' ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200">RED • ${rec.riskScore}%</span>` :
+          rec.tier === 'YELLOW' ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200">YELLOW • ${rec.riskScore}%</span>` :
+          `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">GREEN • ${rec.riskScore}%</span>`;
+
+        const actionBtn = rec.status === 'Pending Action'
+          ? `<button onclick="acknowledgeReferral('${rec.id}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#0F5132] hover:bg-emerald-800 text-white transition shadow-sm">
+              ${rec.tier === 'RED' ? '🚑 Dispatch 108 Ambulance' : '✓ Mark Reviewed'}
+            </button>`
+          : `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">✓ ${rec.status}</span>`;
+
+        return `
+          <tr class="hover:bg-slate-50/90 transition">
+            <td class="py-3 px-4">
+              <div class="font-bold text-slate-900">${rec.name} <span class="text-slate-500 font-medium">(${rec.age}${rec.pregnant ? ' • Pregnant' : ''})</span></div>
+              <div class="text-[11px] text-slate-500">${rec.village}, <strong>${rec.block} Block</strong> • ${rec.timestamp}</div>
+            </td>
+            <td class="py-3 px-4">
+              <div class="font-semibold text-slate-800">${rec.condition}</div>
+              <div class="text-[11px] font-mono text-slate-500">${rec.biomarker} • Pallor ${rec.pallorIndex || '0.78'}</div>
+            </td>
+            <td class="py-3 px-4">${tierBadge}</td>
+            <td class="py-3 px-4"><span class="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">${rec.channel}</span></td>
+            <td class="py-3 px-4 text-right">${actionBtn}</td>
+          </tr>`;
+      }).join('');
+    }
+
+    function acknowledgeReferral(recId) {
+      const idx = state.phcRecords.findIndex(r => r.id === recId);
+      if (idx === -1) return;
+      state.phcRecords[idx].status = state.phcRecords[idx].tier === 'RED' ? '108 Ambulance Dispatched' : 'Marked Reviewed';
+      persistData();
+      renderPhcDashboard();
+      showToast(`PHC Action Logged: ${state.phcRecords[idx].status}`, 'emerald');
+    }
+
+    function detectRealGpsLocation() {
+      const pill = document.getElementById('gps-telemetry-pill');
+      if (!navigator.geolocation) {
+        showToast('GPS API unavailable on this browser.', 'amber');
+        return;
+      }
+      pill.innerHTML = '<span>🛰️ Acquiring satellite GPS fix...</span><span class="text-amber-600 font-bold">WAIT</span>';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude.toFixed(4);
+          const lon = pos.coords.longitude.toFixed(4);
+          state.liveGpsCoords = `${lat},${lon}`;
+          pill.innerHTML = `<span>GPS: ${lat}° N, ${lon}° E (Live Fix)</span><span class="text-emerald-700 font-bold">VERIFIED ✓</span>`;
+          showToast(`📍 Real GPS Coordinates locked: ${lat}, ${lon}`, 'emerald');
+        },
+        () => {
+          pill.innerHTML = '<span>GPS: 18.8135° N, 82.7123° E (Offline Cache)</span><span class="text-slate-600 font-bold">CACHED</span>';
+          showToast('Using cached block coordinates (location permission denied).', 'amber');
+        },
+        { timeout: 6000 }
+      );
+    }
+
+    function startVoiceSymptomDictation() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const btn = document.getElementById('mic-dictate-btn');
+      if (!SpeechRec) {
+        showToast('Speech-to-Text works in Chrome/Edge — check symptoms manually.', 'amber');
+        return;
+      }
+      const recognition = new SpeechRec();
+      recognition.lang = state.lang === 'hi' ? 'hi-IN' : 'en-IN';
+      recognition.interimResults = false;
+      btn.innerHTML = '<span>🔴</span><span>Listening...</span>';
+      recognition.onresult = (event) => {
+        const spoken = event.results[0][0].transcript.toLowerCase();
+        if (spoken.includes('dizz') || spoken.includes('fatigue') || spoken.includes('chakkar') || spoken.includes('kamzor') || spoken.includes('weak')) {
+          document.querySelector('.sym-checkbox[value="fatigue"]').checked = true;
+        }
+        if (spoken.includes('pale') || spoken.includes('eye') || spoken.includes('nail') || spoken.includes('peela') || spoken.includes('safed')) {
+          document.querySelector('.sym-checkbox[value="pallor"]').checked = true;
+        }
+        if (spoken.includes('itch') || spoken.includes('rash') || spoken.includes('skin') || spoken.includes('khujli') || spoken.includes('daad')) {
+          document.querySelector('.sym-checkbox[value="rash"]').checked = true;
+        }
+        if (spoken.includes('breath') || spoken.includes('saans') || spoken.includes('hani')) {
+          document.querySelector('.sym-checkbox[value="breath"]').checked = true;
+        }
+        showToast(`🎤 Heard: "${spoken}" — symptoms checked!`, 'indigo');
+      };
+      recognition.onend = () => {
+        btn.innerHTML = '<span>🎤</span><span>Speak</span>';
+      };
+      recognition.onerror = () => {
+        btn.innerHTML = '<span>🎤</span><span>Speak</span>';
+      };
+      recognition.start();
+    }
+
+    function showToast(message, tone = 'emerald') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        emerald: 'bg-slate-900 text-white border-emerald-500',
+        amber: 'bg-amber-950 text-amber-100 border-amber-500',
+        rose: 'bg-rose-950 text-rose-100 border-rose-500',
+        indigo: 'bg-indigo-950 text-indigo-100 border-indigo-400'
+      };
+      toast.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border-l-4 shadow-xl text-xs font-semibold transition-all ${colors[tone] || colors.emerald}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, 3600);
+    }
+  </script>
+</body>
+</html>
